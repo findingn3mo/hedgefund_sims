@@ -14,6 +14,28 @@ Explores whether macroeconomic conditions (`FEDFUNDS`, `UNRATE`, `GS10`, `CPIAUC
 - **Word-boundary sector classifier:** Prevents false matches (e.g., `GOLDMAN SACHS GROUP INC` → `other`, never `gold_metals`) and routes large unclassified net equity buying to `risk_on` instead of `hold_steady`.
 - **Honest walk-forward finding:** After removing leakage, splits, and `PRN` noise, **`Fund-only` wins every leak-free benchmark** (`strict_live` Q LL `1.2642`, `report` Q LL `1.2486` vs `global` `1.3710`/`1.3702`, `full` `1.4221`/`1.3874`; `strict_live` Pos LL `1.4967` / `32.0%` acc vs `full` `1.5732` / `30.2%`).
 
+## Action Label Definitions
+
+Evaluated in `mc/funds/features.py` using split-adjusted, `PRN`-excluded active share flows (`(s_cur - s_prev) × p_prev`) normalized by prior-quarter AUM:
+
+### Quarter-Level Regime Labels
+| Label | What It Means (exact rule) |
+|---|---|
+| `hold_steady` | Low active rotation: `turnover < 6%` and `\|net_eq_flow\| < 4%` (or no sector flow `>= 2%` and `\|net_eq_flow\| <= 3%`). |
+| `trim_derisk` | Net equity reduction without concentrated buying: `net_eq_flow < -8%` with no sector score `>= 5%` (or top sector `< 2%` and `net_eq_flow < -3%`). |
+| `risk_on` | Largest active inflow into `tech_growth` + `CALL` options (+ `0.35 × broad_index` ETFs when positive), **or** broad unclassified net equity expansion (`net_eq_flow > +8%` with no sector `>= 5%`, or `> +3%` with top sector `< 2%`). |
+| `defensive` | Largest active inflow into `defensive` (healthcare, staples, utilities) + `gold_metals` + `cash_treasury` ETFs + positive `PUT` option flows. |
+| `commodity_hedge` | Largest active inflow into `energy_commodity` (+ `0.6 × gold_metals`). |
+
+### Position-Level Actions (positions `>= 0.2%` of portfolio)
+| Action | What It Means (split-adjusted share change) |
+|---|---|
+| `New` | `0 → >0` shares (new position opened) |
+| `Add` | Shares increased `> +10%` |
+| `Hold` | Shares changed within `±10%` |
+| `Trim` | Shares decreased `< -10%` |
+| `Exit` | `>0 → 0` shares (position closed) |
+
 ## Limitations
 
 Form 13F discloses **long US equities and ETFs only** (plus put/call option notional flags) at quarter-end, filed ~45 days later. It excludes shorts, futures/swaps, non-US equities, intra-quarter trades, and exact cash balances. Roughly **62.5%** of positions fall into `"other"` under the regex classifier.

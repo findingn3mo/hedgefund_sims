@@ -14,6 +14,28 @@ Standalone SEC EDGAR Form 13F hedge-fund & FRED macroeconomic decision simulatio
   - `filing_overlap` (**warning — leaks 45d of macro**): macro `<= prev_filing_date`, which overlaps ~45 days inside the target quarter.
 - **Interactive dashboard:** `mc/funds/dashboards/fund_decision_tree.html` (no server required) with live macro sliders, 3-mode timing toggle, 3-quarter tree, position odds, PCA style map, and ablation table.
 
+## Action Label Definitions
+
+Evaluated in `mc/funds/features.py` using split-adjusted, `PRN`-excluded active share flows (`(s_cur - s_prev) × p_prev`) normalized by prior-quarter AUM:
+
+### Quarter-Level Regime Labels
+| Label | What It Means (exact rule) |
+|---|---|
+| `hold_steady` | Low active rotation: `turnover < 6%` and `\|net_eq_flow\| < 4%` (or no sector flow `>= 2%` and `\|net_eq_flow\| <= 3%`). |
+| `trim_derisk` | Net equity reduction without concentrated buying: `net_eq_flow < -8%` with no sector score `>= 5%` (or top sector `< 2%` and `net_eq_flow < -3%`). |
+| `risk_on` | Largest active inflow into `tech_growth` + `CALL` options (+ `0.35 × broad_index` ETFs when positive), **or** broad unclassified net equity expansion (`net_eq_flow > +8%` with no sector `>= 5%`, or `> +3%` with top sector `< 2%`). |
+| `defensive` | Largest active inflow into `defensive` (healthcare, staples, utilities) + `gold_metals` + `cash_treasury` ETFs + positive `PUT` option flows. |
+| `commodity_hedge` | Largest active inflow into `energy_commodity` (+ `0.6 × gold_metals`). |
+
+### Position-Level Actions (positions `>= 0.2%` of portfolio)
+| Action | What It Means (split-adjusted share change) |
+|---|---|
+| `New` | `0 → >0` shares (new position opened) |
+| `Add` | Shares increased `> +10%` |
+| `Hold` | Shares changed within `±10%` |
+| `Trim` | Shares decreased `< -10%` |
+| `Exit` | `>0 → 0` shares (position closed) |
+
 ## Leak-Audit Fixes Applied
 
 1. **Removed target-quarter `turnover` leak:** Replaced `r["turnover"]` (computed using `cur_f`) with `r["prev_turnover"]` from transition `q-1 → q`.
