@@ -23,7 +23,7 @@ def build_dashboard_payload(cache_dir: Path = CACHE_DIR) -> dict[str, Any]:
     fund_summaries: dict[str, dict[str, Any]] = {}
     recent_quarters_by_mode: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
-    for mode in ("report", "filing"):
+    for mode in ("report", "filing_overlap", "strict_live"):
         ds = json.loads((cache_dir / f"dataset_{mode}.json").read_text(encoding="utf8"))
         pack = fitted[mode]
 

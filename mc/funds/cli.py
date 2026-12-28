@@ -37,20 +37,26 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             print(f"  [{k:12s}] FAILED: {exc}", flush=True)
 
 
+TIMING_MODES: tuple[str, ...] = ("report", "filing_overlap", "strict_live")
+
+
 def cmd_build(args: argparse.Namespace) -> None:
-    for mode in ([args.asof] if args.asof != "both" else ["report", "filing"]):
+    modes = TIMING_MODES if args.asof == "all" else (("filing_overlap",) if args.asof == "filing" else (args.asof,))
+    for mode in modes:
         out = CACHE_DIR / f"dataset_{mode}.json"
         ds = build_dataset(asof=mode, out_path=out)
         print(f"[{mode}] Saved {out}: {len(ds['funds'])} funds, {len(ds['quarters'])} quarter transitions, {len(ds['positions'])} position actions")
         lags = [r["lag_days"] for r in ds["quarters"] if r["lag_days"] > 0]
+        splits = sum(r.get("splits_adjusted", 0) for r in ds["quarters"])
+        prns = sum(r.get("prn_skipped", 0) for r in ds["quarters"])
         if lags:
-            print(f"  avg filing lag: {sum(lags)/len(lags):.1f} days (min {min(lags)}, max {max(lags)})")
+            print(f"  avg filing lag: {sum(lags)/len(lags):.1f} days (min {min(lags)}, max {max(lags)}) | splits adjusted: {splits} | PRN skipped: {prns}")
         print(f"  latest FRED date: {ds['latest_macro_date']} | {ds['latest_macro']}")
 
 
 def cmd_fit(args: argparse.Namespace) -> None:
     results = {}
-    for mode in ("report", "filing"):
+    for mode in TIMING_MODES:
         path = CACHE_DIR / f"dataset_{mode}.json"
         if not path.exists():
             build_dataset(asof=mode, out_path=path)
@@ -75,7 +81,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
 
 def cmd_simulate(args: argparse.Namespace) -> None:
     fitted = json.loads((CACHE_DIR / "fitted_funds.json").read_text(encoding="utf8"))
-    pack = fitted[args.asof]
+    mode = "filing_overlap" if args.asof == "filing" else args.asof
+    pack = fitted[mode]
     qm = pack["quarter"]
     sc = MACRO_SCENARIOS[args.scenario]
     macro = pack["latest_macro"] if sc["macro"] is None else sc["macro"]
@@ -101,7 +108,7 @@ def main() -> None:
     p_f.set_defaults(func=cmd_fetch)
 
     p_b = sub.add_parser("build")
-    p_b.add_argument("--asof", choices=("report", "filing", "both"), default="both")
+    p_b.add_argument("--asof", choices=("report", "filing", "filing_overlap", "strict_live", "all"), default="all")
     p_b.set_defaults(func=cmd_build)
 
     p_fit = sub.add_parser("fit")
@@ -111,7 +118,7 @@ def main() -> None:
     p_s = sub.add_parser("simulate")
     p_s.add_argument("--fund", choices=sorted(FUNDS), default="berkshire")
     p_s.add_argument("--scenario", choices=sorted(MACRO_SCENARIOS), default="current")
-    p_s.add_argument("--asof", choices=("report", "filing"), default="report")
+    p_s.add_argument("--asof", choices=("report", "filing", "filing_overlap", "strict_live"), default="strict_live")
     p_s.add_argument("--horizon", type=int, default=3)
     p_s.add_argument("--rollouts", type=int, default=5000)
     p_s.add_argument("--seed", type=int, default=42)

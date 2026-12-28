@@ -12,9 +12,9 @@ import unittest
 import numpy as np
 
 from mc.core import ParticleFilter
-from mc.funds.features import QUARTER_ACTIONS, compute_transition, macro_snapshot
+from mc.funds.features import QUARTER_ACTIONS, build_dataset, classify_sector, compute_transition, macro_snapshot
 from mc.funds.fetch import parse_13f_infotable_xml
-from mc.funds.model import FundDecisionModel, simulate_quarter_tree
+from mc.funds.model import FundDecisionModel, fit_quarter_models, simulate_quarter_tree
 
 
 class FundsTest(unittest.TestCase):
@@ -83,12 +83,118 @@ class FundsTest(unittest.TestCase):
     def test_macro_snapshot_no_future_leakage(self):
         fred = {
             "FEDFUNDS": [("2024-01-01", 5.0), ("2024-04-01", 5.5), ("2024-07-01", 3.0)],
+            "CPIAUCSL": [("2024-08-01", 314.0), ("2024-09-01", 999.0)],
+            "UNRATE": [("2024-08-01", 4.2), ("2024-09-01", 99.0)],
             "SP500": [("2023-12-27", 4750.0), ("2024-01-02", 4800.0), ("2024-03-29", 5200.0), ("2024-06-28", 1000.0)],
         }
         snap = macro_snapshot(fred, "2024-03-31")
-        # Must NOT see July FEDFUNDS=3.0 or June SP500=1000!
+        # Must NOT see July FEDFUNDS=3.0, June SP500=1000, or unreleased March monthly averages!
         self.assertEqual(snap["fed_level"], 5.0)
         self.assertGreater(snap["sp500_qoq"], 0.0)
+        # Monthly pub-lag check: on 2024-09-30, BLS September CPI/UNRATE aren't released yet!
+        snap_sep = macro_snapshot(fred, "2024-09-30")
+        self.assertEqual(snap_sep["unrate_level"], 4.2)
+
+    def test_split_50_to_1_does_not_create_fake_buy(self):
+        # Exact reproduction of Pershing Square Chipotle 50:1 split (Q2 2024): actual ~22.5% trim!
+        prev_f = {
+            "report_date": "2024-03-31", "filing_date": "2024-05-15",
+            "total_value": 2_163_000_000.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "169656105", "issuer": "CHIPOTLE MEXICAN GRILL INC", "put_call": "EQ", "sh_type": "SH", "shares": 743_984.0, "value": 2_163_000_000.0}],
+        }
+        cur_f = {
+            "report_date": "2024-06-30", "filing_date": "2024-08-14",
+            "total_value": 1_805_000_000.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "169656105", "issuer": "CHIPOTLE MEXICAN GRILL INC", "put_call": "EQ", "sh_type": "SH", "shares": 28_815_165.0, "value": 1_805_000_000.0}],
+        }
+        q_row, pos = compute_transition(prev_f, cur_f)
+        self.assertEqual(q_row["splits_adjusted"], 1)
+        self.assertLess(q_row["net_eq_flow"], 0.0)
+        self.assertEqual(pos[0]["action"], "Trim")
+        self.assertTrue(pos[0]["split_adjusted"])
+        self.assertNotEqual(q_row["action"], "hold_steady")
+
+    def test_prn_rows_excluded_from_equity_share_flow(self):
+        prev_f = {
+            "report_date": "2024-03-31", "filing_date": "2024-05-15",
+            "total_value": 1_000_000.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "999999AA1", "issuer": "TEST NOTE", "put_call": "EQ", "sh_type": "PRN", "shares": 1_000_000.0, "value": 1_000_000.0}],
+        }
+        cur_f = {
+            "report_date": "2024-06-30", "filing_date": "2024-08-14",
+            "total_value": 5_000_000.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "999999AA1", "issuer": "TEST NOTE", "put_call": "EQ", "sh_type": "PRN", "shares": 5_000_000.0, "value": 5_000_000.0}],
+        }
+        q_row, pos = compute_transition(prev_f, cur_f)
+        self.assertEqual(q_row["prn_skipped"], 1)
+        self.assertEqual(q_row["turnover"], 0.0)
+        self.assertEqual(pos, [])
+
+    def test_goldman_sachs_not_gold_metals_and_high_other_not_hold(self):
+        self.assertNotEqual(classify_sector("GOLDMAN SACHS GROUP INC"), "gold_metals")
+        self.assertEqual(classify_sector("SPDR GOLD TRUST"), "gold_metals")
+        self.assertEqual(classify_sector("LAM RESEARCH CORP"), "tech_growth")
+        # Massive unclassified equity buy must NOT fall through to hold_steady!
+        prev_f = {
+            "report_date": "2024-03-31", "filing_date": "2024-05-15",
+            "total_value": 100.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "111111111", "issuer": "UNKNOWN CORP A", "put_call": "EQ", "sh_type": "SH", "shares": 10.0, "value": 100.0}],
+        }
+        cur_f = {
+            "report_date": "2024-06-30", "filing_date": "2024-08-14",
+            "total_value": 500.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "111111111", "issuer": "UNKNOWN CORP A", "put_call": "EQ", "sh_type": "SH", "shares": 50.0, "value": 500.0}],
+        }
+        q_row, _ = compute_transition(prev_f, cur_f)
+        self.assertEqual(q_row["action"], "risk_on")
+
+    def test_quarter_features_use_prev_turnover_not_current(self):
+        # Verify mutating target `turnover` does NOT change fit_quarter_models predictions/metrics!
+        def make_rows(t_val):
+            return [
+                {
+                    "fund": "a" if i % 2 == 0 else "b",
+                    "report_date": f"202{i // 4}-0{(i % 4) * 3 + 1}-01",
+                    "action": QUARTER_ACTIONS[i % len(QUARTER_ACTIONS)],
+                    "prev_action": "hold_steady",
+                    "turnover": t_val if (i % 5 == 0) else 0.5,
+                    "prev_turnover": 0.1,
+                    "hhi": 0.1,
+                    "put_ratio": 0.0,
+                    "macro": {k: float(i % 3) for k in ("fed_chg", "unrate_chg", "gs10_chg", "cpi_yoy", "sp500_qoq", "oil_qoq", "vix_avg")},
+                }
+                for i in range(16)
+            ]
+        m1 = fit_quarter_models({"asof": "strict_live", "quarters": make_rows(0.01)})
+        m2 = fit_quarter_models({"asof": "strict_live", "quarters": make_rows(99.0)})
+        self.assertEqual(m1["metrics"], m2["metrics"])
+        self.assertEqual(m1["W_full"], m2["W_full"])
+
+    def test_strict_live_mode_zero_target_overlap(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            (cdir / "sec").mkdir()
+            (cdir / "fred").mkdir()
+            (cdir / "fred" / "SP500.csv").write_text("DATE,SP500\n2023-01-01,3800\n2024-06-30,5400\n", encoding="utf8")
+            filings = [
+                {"report_date": d, "filing_date": f, "total_value": 100.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+                 "holdings": [{"cusip": "111", "issuer": "APPLE INC", "put_call": "EQ", "sh_type": "SH", "shares": 1.0 + idx * 0.2, "value": 100.0}]}
+                for idx, (d, f) in enumerate([
+                    ("2023-03-31", "2023-05-15"),
+                    ("2023-06-30", "2023-08-14"),
+                    ("2023-09-30", "2023-11-14"),
+                    ("2023-12-31", "2024-02-14"),
+                    ("2024-03-31", "2024-05-15"),
+                ])
+            ]
+            (cdir / "sec" / "f1.json").write_text(json.dumps({"key": "f1", "name": "F1", "cik": "1", "filings": filings}), encoding="utf8")
+            ds = build_dataset(asof="strict_live", cache_dir=cdir)
+            self.assertGreater(len(ds["quarters"]), 0)
+            for r in ds["quarters"]:
+                self.assertLessEqual(r["state_filing_date"], r["cutoff_date"])
+                self.assertLessEqual(r["cutoff_date"], r["prev_report_date"])
 
     def test_particle_filter_infers_fund_style(self):
         model = FundDecisionModel(prior_cov_scale=1.0)

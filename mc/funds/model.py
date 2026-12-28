@@ -97,7 +97,11 @@ def fit_quarter_models(dataset: dict[str, Any], l2: float = 4.0) -> dict[str, An
         return np.array([[r["macro"].get(m, 0.0) for m in MACRO_NAMES] for r in rs], dtype=np.float64)
 
     def raw_state(rs: list[dict[str, Any]]) -> np.ndarray:
-        return np.array([[r["turnover"], r["hhi"], r["put_ratio"]] for r in rs], dtype=np.float64)
+        # L1: Strictly prior turnover, HHI, and put ratio (never current transition turnover!).
+        return np.array(
+            [[r["prev_turnover"], r.get("state_hhi", r["hhi"]), r.get("state_put_ratio", r["put_ratio"])] for r in rs],
+            dtype=np.float64,
+        )
 
     m_tr, m_mu, m_sd = _standardize(raw_macro(tr))
     m_te, _, _ = _standardize(raw_macro(te), m_mu, m_sd)
@@ -201,6 +205,18 @@ def fit_position_models(dataset: dict[str, Any], l2: float = 5.0) -> dict[str, A
         np.c_[i_tr, f_tr, sec_tr, wt_tr, m_tr], y_tr, np.c_[i_te, f_te, sec_te, wt_te, m_te], y_te, c_n, l2=l2
     )
 
+    # F6: Refit on full history ONLY for forward simulation (keeping test scores strictly walk-forward!).
+    m_all, ma_mu, ma_sd = _standardize(raw_macro(rows))
+    x_all = np.c_[
+        np.ones((len(rows), 1)),
+        onehot(rows, "fund", f_idx),
+        onehot(rows, "sector", sec_idx),
+        np.array([[min(0.4, r["prev_weight"])] for r in rows], dtype=np.float64),
+        m_all,
+    ]
+    y_all = np.array([a_idx[r["action"]] for r in rows], dtype=np.int64)
+    w_sim, _, _ = _solve_logreg(x_all, y_all, np.c_[i_te, f_te, sec_te, wt_te, m_te], y_te, c_n, l2=l2)
+
     return {
         "n_train": len(tr),
         "n_test": len(te),
@@ -211,9 +227,9 @@ def fit_position_models(dataset: dict[str, Any], l2: float = 5.0) -> dict[str, A
             "fund_only":  {"ll": round(fund_ll, 4),    "acc": round(fund_acc, 4)},
             "full":       {"ll": round(full_ll, 4),    "acc": round(full_acc, 4)},
         },
-        "W_full": [[round(float(v), 4) for v in row] for row in w_full],
-        "macro_mean": [round(float(v), 4) for v in m_mu],
-        "macro_std":  [round(float(v), 4) for v in m_sd],
+        "W_full": [[round(float(v), 4) for v in row] for row in w_sim],
+        "macro_mean": [round(float(v), 4) for v in ma_mu],
+        "macro_std":  [round(float(v), 4) for v in ma_sd],
         "funds": funds,
         "sectors": list(SECTORS),
         "actions": list(POSITION_ACTIONS),
