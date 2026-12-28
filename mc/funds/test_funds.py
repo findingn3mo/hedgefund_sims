@@ -12,7 +12,7 @@ import unittest
 import numpy as np
 
 from mc.core import ParticleFilter
-from mc.funds.features import QUARTER_ACTIONS, build_dataset, classify_sector, compute_transition, macro_snapshot
+from mc.funds.features import QUARTER_ACTIONS, build_dataset, classify_option_role, classify_sector, compute_transition, macro_snapshot
 from mc.funds.fetch import parse_13f_infotable_xml
 from mc.funds.model import FundDecisionModel, fit_quarter_models, simulate_quarter_tree
 
@@ -195,6 +195,36 @@ class FundsTest(unittest.TestCase):
             for r in ds["quarters"]:
                 self.assertLessEqual(r["state_filing_date"], r["cutoff_date"])
                 self.assertLessEqual(r["cutoff_date"], r["prev_report_date"])
+
+    def test_option_role_classification_and_paired_vol_exclusion(self):
+        self.assertEqual(classify_option_role("A", "APPLE INC", "PUT", {"A"}, {"A"}, set()), "protective_put")
+        self.assertEqual(classify_option_role("SPY", "SPDR S&P 500 ETF TR", "PUT", set(), {"SPY"}, set()), "index_hedge")
+        self.assertEqual(classify_option_role("B", "TESLA INC", "PUT", {"B"}, {"B"}, {"B"}), "paired_vol")
+        self.assertEqual(classify_option_role("B", "TESLA INC", "CALL", {"B"}, {"B"}, {"B"}), "paired_vol")
+        self.assertEqual(classify_option_role("C", "NVIDIA CORP", "CALL", set(), set(), {"C"}), "directional_call")
+        self.assertEqual(classify_option_role("D", "RANDOM CORP", "PUT", set(), {"D"}, set()), "standalone_put")
+
+        # Paired CALL+PUT bought on same CUSIP should go to paired_vol_flow, not risk_on/defensive!
+        prev_f = {
+            "report_date": "2024-03-31", "filing_date": "2024-05-15",
+            "total_value": 1000.0, "put_value": 0.0, "call_value": 0.0, "num_positions": 1,
+            "holdings": [{"cusip": "EQ1", "issuer": "UNKNOWN CO", "put_call": "EQ", "sh_type": "SH", "shares": 10.0, "value": 1000.0}],
+        }
+        cur_f = {
+            "report_date": "2024-06-30", "filing_date": "2024-08-14",
+            "total_value": 1400.0, "put_value": 200.0, "call_value": 200.0, "num_positions": 3,
+            "holdings": [
+                {"cusip": "EQ1", "issuer": "UNKNOWN CO", "put_call": "EQ", "sh_type": "SH", "shares": 10.0, "value": 1000.0},
+                {"cusip": "OP1", "issuer": "TESLA INC", "put_call": "CALL", "sh_type": "SH", "shares": 1.0, "value": 200.0},
+                {"cusip": "OP1", "issuer": "TESLA INC", "put_call": "PUT", "sh_type": "SH", "shares": 1.0, "value": 200.0},
+            ],
+        }
+        q_row, pos = compute_transition(prev_f, cur_f)
+        self.assertGreater(q_row["paired_vol_flow"], 0.0)
+        self.assertEqual(q_row["sector_flow"]["tech_growth"], 0.0)
+        self.assertEqual(q_row["sector_flow"]["defensive"], 0.0)
+        roles = {p["option_role"] for p in pos}
+        self.assertEqual(roles, {"equity", "paired_vol"})
 
     def test_particle_filter_infers_fund_style(self):
         model = FundDecisionModel(prior_cov_scale=1.0)

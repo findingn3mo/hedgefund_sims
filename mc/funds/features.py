@@ -47,6 +47,15 @@ QUARTER_ACTIONS: tuple[str, ...] = (
 
 POSITION_ACTIONS: tuple[str, ...] = ("New", "Add", "Hold", "Trim", "Exit")
 
+OPTION_ROLES: tuple[str, ...] = (
+    "equity",
+    "protective_put",
+    "index_hedge",
+    "paired_vol",
+    "directional_call",
+    "standalone_put",
+)
+
 MACRO_NAMES: tuple[str, ...] = (
     "fed_chg",      # Fed Funds QoQ change (% pts)
     "unrate_chg",   # Unemployment QoQ change (% pts)
@@ -98,6 +107,35 @@ def classify_sector(issuer: str, put_call: str = "EQ") -> str:
         if pat.search(u):
             return sector
     return "other"
+
+
+def classify_option_role(
+    cusip: str,
+    issuer: str,
+    put_call: str,
+    eq_cusips: set[str],
+    put_cusips: set[str],
+    call_cusips: set[str],
+) -> str:
+    """Classify a 13F row's option/hedge role via same-quarter CUSIP overlap.
+
+    Note: Form 13F reports long options only and omits strike, expiration,
+    delta, and short stock positions, so a `directional_call` may still hedge
+    an undisclosed short leg and `paired_vol` may reflect market-making.
+    """
+    if put_call == "EQ":
+        return "equity"
+    if cusip in put_cusips and cusip in call_cusips:
+        return "paired_vol"
+    if put_call == "PUT":
+        if cusip in eq_cusips:
+            return "protective_put"
+        if classify_sector(issuer, "EQ") == "broad_index":
+            return "index_hedge"
+        return "standalone_put"
+    if put_call == "CALL":
+        return "directional_call"
+    return "equity"
 
 
 def _value_asof(series: list[tuple[str, float]], cutoff: str) -> float | None:
@@ -199,10 +237,24 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
     all_keys = set(prev_map) | set(cur_map)
 
     prev_total = max(1.0, float(prev_f.get("total_value", 0.0)))
+    # Build same-quarter CUSIP sets across BOTH prev_f and cur_f to detect option hedges cleanly.
+    eq_cusips = {h["cusip"] for h in prev_f.get("holdings", []) if h["put_call"] == "EQ"} | {
+        h["cusip"] for h in cur_f.get("holdings", []) if h["put_call"] == "EQ"
+    }
+    put_cusips = {h["cusip"] for h in prev_f.get("holdings", []) if h["put_call"] == "PUT"} | {
+        h["cusip"] for h in cur_f.get("holdings", []) if h["put_call"] == "PUT"
+    }
+    call_cusips = {h["cusip"] for h in prev_f.get("holdings", []) if h["put_call"] == "CALL"} | {
+        h["cusip"] for h in cur_f.get("holdings", []) if h["put_call"] == "CALL"
+    }
+
     sector_flow: dict[str, float] = defaultdict(float)
     gross_trade = 0.0
     net_equity_flow = 0.0
-    put_flow = 0.0
+    standalone_put_flow = 0.0
+    hedge_overlay_flow = 0.0
+    paired_vol_flow = 0.0
+    option_role_counts: dict[str, int] = defaultdict(int)
     splits_adjusted = 0
     prn_skipped = 0
     pos_records: list[dict[str, Any]] = []
@@ -217,12 +269,15 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
             prn_skipped += 1
             continue
 
+        cusip = key[0]
         s_prev = float(p["shares"]) if p else 0.0
         s_cur = float(c["shares"]) if c else 0.0
         v_prev = float(p["value"]) if p else 0.0
         v_cur = float(c["value"]) if c else 0.0
         issuer = (c or p)["issuer"]
         sector = classify_sector(issuer, put_call)
+        opt_role = classify_option_role(cusip, issuer, put_call, eq_cusips, put_cusips, call_cusips)
+        option_role_counts[opt_role] += 1
 
         # F1: Adjust for suspected stock splits on equity rows before computing share changes.
         k = _detect_split_factor(s_prev, s_cur, v_prev, v_cur) if (put_call == "EQ" and p and c) else 1.0
@@ -235,10 +290,16 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
         flow = delta_shares * price
         gross_trade += abs(flow)
 
-        if put_call == "PUT":
-            put_flow += flow
+        if opt_role == "paired_vol":
+            # Paired CALL+PUT on the same CUSIP (market-making / vol leg): keep out of directional flows.
+            paired_vol_flow += flow
+        elif opt_role in ("protective_put", "index_hedge"):
+            # Protective puts on held EQ or broad index ETFs: track separately as hedge overlay.
+            hedge_overlay_flow += flow
+        elif opt_role == "standalone_put":
+            standalone_put_flow += flow
             sector_flow["defensive"] += flow
-        elif put_call == "CALL":
+        elif opt_role == "directional_call":
             sector_flow["tech_growth"] += flow
         else:
             net_equity_flow += flow
@@ -260,6 +321,7 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
                 {
                     "sector": sector,
                     "put_call": put_call,
+                    "option_role": opt_role,
                     "prev_weight": round(wt_prev, 5),
                     "action": p_act,
                     "issuer": issuer[:40],
@@ -272,7 +334,7 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
     net_eq_pct = net_equity_flow / prev_total
 
     risk_score = nf.get("tech_growth", 0.0) + 0.35 * max(0.0, nf.get("broad_index", 0.0))
-    def_score = nf.get("defensive", 0.0) + nf.get("gold_metals", 0.0) + nf.get("cash_treasury", 0.0) + max(0.0, put_flow / prev_total)
+    def_score = nf.get("defensive", 0.0) + nf.get("gold_metals", 0.0) + nf.get("cash_treasury", 0.0) + max(0.0, standalone_put_flow / prev_total)
     comm_score = nf.get("energy_commodity", 0.0) + 0.6 * nf.get("gold_metals", 0.0)
 
     # F4: Prevent large unclassified ("other") buying from falling through to `hold_steady`.
@@ -315,6 +377,9 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
             "hhi": round(hhi, 4),
             "put_ratio": round(put_ratio, 4),
             "call_ratio": round(call_ratio, 4),
+            "hedge_overlay_flow": round(hedge_overlay_flow / prev_total, 4),
+            "paired_vol_flow": round(paired_vol_flow / prev_total, 4),
+            "option_role_counts": dict(option_role_counts),
             "splits_adjusted": splits_adjusted,
             "prn_skipped": prn_skipped,
             "num_positions": int(prev_f.get("num_positions", 0)),

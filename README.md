@@ -23,9 +23,19 @@ Evaluated in `mc/funds/features.py` using split-adjusted, `PRN`-excluded active 
 |---|---|
 | `hold_steady` | Low active rotation: `turnover < 6%` and `\|net_eq_flow\| < 4%` (or no sector flow `>= 2%` and `\|net_eq_flow\| <= 3%`). |
 | `trim_derisk` | Net equity reduction without concentrated buying: `net_eq_flow < -8%` with no sector score `>= 5%` (or top sector `< 2%` and `net_eq_flow < -3%`). |
-| `risk_on` | Largest active inflow into `tech_growth` + `CALL` options (+ `0.35 × broad_index` ETFs when positive), **or** broad unclassified net equity expansion (`net_eq_flow > +8%` with no sector `>= 5%`, or `> +3%` with top sector `< 2%`). |
-| `defensive` | Largest active inflow into `defensive` (healthcare, staples, utilities) + `gold_metals` + `cash_treasury` ETFs + positive `PUT` option flows. |
+| `risk_on` | Largest active inflow into `tech_growth` + `directional_call` options (+ `0.35 × broad_index` ETFs when positive), **or** broad unclassified net equity expansion (`net_eq_flow > +8%` with no sector `>= 5%`, or `> +3%` with top sector `< 2%`). |
+| `defensive` | Largest active inflow into `defensive` (healthcare, staples, utilities) + `gold_metals` + `cash_treasury` ETFs + positive `standalone_put` option flows. |
 | `commodity_hedge` | Largest active inflow into `energy_commodity` (+ `0.6 × gold_metals`). |
+
+### Option / Hedge Role Classification (`option_role` via same-quarter CUSIP overlap)
+| Role | How It Is Identified | Effect on Regime Labels |
+|---|---|---|
+| `equity` | Regular `EQ` share row (`sh_type != "PRN"`). | Counts toward sector flow & `net_eq_flow`. |
+| `paired_vol` | Both `PUT` and `CALL` held on the same CUSIP (e.g., volatility / market-making book). | Tracked in `paired_vol_flow`; **excluded** from `risk_on` & `defensive`. |
+| `protective_put` | `PUT` on a CUSIP where the fund also holds long `EQ`. | Tracked in `hedge_overlay_flow`; **excluded** from `defensive`. |
+| `index_hedge` | `PUT` on a broad index ETF (`SPY`, `QQQ`, `IWM`, `EEM`, etc.) without paired `CALL`. | Tracked in `hedge_overlay_flow`; **excluded** from `defensive`. |
+| `standalone_put` | Single-stock `PUT` with no matching `EQ` or `CALL`. | Counts toward `defensive` score. |
+| `directional_call` | `CALL` without a paired `PUT` on the same CUSIP. | Counts toward `tech_growth` / `risk_on` score. |
 
 ### Position-Level Actions (positions `>= 0.2%` of portfolio)
 | Action | What It Means (split-adjusted share change) |
@@ -53,18 +63,24 @@ Average real 13F filing lag: **44.9 days** (min 34, max 48).
 | Model | Quarter LL (`strict_live`) | Quarter Acc (`strict_live`) | Quarter LL (`report`) | Quarter LL (`filing_overlap`) | Pos. LL (`strict_live`) | Pos. Acc (`strict_live`) | Pos. LL (`report`) | Pos. LL (`filing_overlap`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Uniform | 1.6094 | 20.0% | 1.6094 | 1.6094 | 1.6094 | 20.0% | 1.6094 | 1.6094 |
-| Global prior | 1.3710 | 37.2% | 1.3702 | 1.3702 | 1.5986 | 25.4% | 1.5983 | 1.5983 |
-| Macro-only | 1.4863 | 30.8% | 1.5142 | 1.3994 | 1.6704 | 23.7% | 1.6756 | 1.6347 |
-| **Fund-only** | **1.2642** | **37.2%** | **1.2486** | **1.2486** | **1.4967** | **32.0%** | **1.4943** | **1.4943** |
-| Full (Fund + Macro) | 1.4221 | 29.5% | 1.3874 | 1.2581 | 1.5732 | 30.2% | 1.5639 | 1.4979 |
+| Global prior | 1.3499 | 38.5% | 1.3513 | 1.3513 | 1.5986 | 25.4% | 1.5983 | 1.5983 |
+| Macro-only | 1.4355 | 26.9% | 1.5003 | 1.4057 | 1.6704 | 23.7% | 1.6756 | 1.6347 |
+| **Fund-only** | **1.1980** | **44.9%** | **1.1742** | 1.1742 | **1.4967** | **32.0%** | **1.4943** | **1.4943** |
+| Full (Fund + Macro) | 1.3084 | 41.0% | 1.2957 | **1.1637** | 1.5732 | 30.2% | 1.5639 | 1.4979 |
 
 Sample sizes: `strict_live` Q `126/78` & Pos `6,093/4,556`; `report` / `filing_overlap` Q `138/78` & Pos `6,711/4,556`.
 
-**Honest takeaway:** Removing leaks, splits, and `PRN` noise *strengthened* **`Fund-only`** (`1.3340 → 1.2486` report LL, `1.2642` strict_live LL) and revealed that the 7 FRED macro indicators **hurt** out-of-sample log-loss across every leak-free benchmark — persistent fund style drives virtually all predictable signal at quarterly 13F lag.
+**Honest takeaway:** Removing leaks, splits, `PRN` noise, and paired option-hedge pollution pushed **`Fund-only`** to **`1.1980` LL / `44.9%` acc** (`strict_live`) and **`1.1742` LL / `44.9%` acc** (`report`), winning every leak-free benchmark. Only `filing_overlap` (which peeks 45 days into target-quarter macro) edges lower on quarter LL (`1.1637`).
 
 ## Limitations
 
-Form 13F discloses **long US equities and ETFs only** (plus put/call notional flags), filed ~45 days after quarter-end — no shorts, futures/swaps, non-US holdings, intra-quarter trades, or cash balances. About **62.5%** of positions remain in the `"other"` sector bucket under the regex classifier.
+- **Long US equities/ETFs only:** Form 13F omits shorts, futures/swaps, non-US holdings, intra-quarter trades, and exact cash balances, and is filed ~45 days after quarter-end.
+- **Option-hedge limitations (critical):**
+  - Form 13F only reports **long** calls and **long** puts (written/short options are omitted).
+  - **Strike price, expiration date, and delta are not disclosed**, so an ATM protective put looks identical to a far-OTM tail-risk option.
+  - Because **short stock positions are hidden**, a `directional_call` may actually be hedging an undisclosed short stock leg (common in multi-strategy books like Citadel), and `paired_vol` cannot distinguish market-making from directional spreads.
+  - In our 12-fund sample, 6 funds hold zero reportable options in their top 200 holdings (`strict_live`: `1,139` `paired_vol`, `289` `directional_call`, `115` `protective_put`, `105` `standalone_put`, `29` `index_hedge`).
+- **Sector coverage:** About **62.5%** of positions remain in the `"other"` sector bucket under the regex classifier.
 
 ## Quickstart
 
