@@ -63,14 +63,14 @@ Average real 13F filing lag: **44.9 days** (min 34, max 48).
 | Model | Quarter LL (`strict_live`) | Quarter Acc (`strict_live`) | Quarter LL (`report`) | Quarter LL (`filing_overlap`) | Pos. LL (`strict_live`) | Pos. Acc (`strict_live`) | Pos. LL (`report`) | Pos. LL (`filing_overlap`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Uniform | 1.6094 | 20.0% | 1.6094 | 1.6094 | 1.6094 | 20.0% | 1.6094 | 1.6094 |
-| Global prior | 1.3499 | 38.5% | 1.3513 | 1.3513 | 1.5986 | 25.4% | 1.5983 | 1.5983 |
-| Macro-only | 1.4355 | 26.9% | 1.5003 | 1.4057 | 1.6704 | 23.7% | 1.6756 | 1.6347 |
-| **Fund-only** | **1.1980** | **44.9%** | **1.1742** | 1.1742 | **1.4967** | **32.0%** | **1.4943** | **1.4943** |
-| Full (Fund + Macro) | 1.3084 | 41.0% | 1.2957 | **1.1637** | 1.5732 | 30.2% | 1.5639 | 1.4979 |
+| Global prior | 1.3491 | 41.0% | 1.3610 | 1.3610 | 1.5986 | 25.4% | 1.5983 | 1.5983 |
+| Macro-only | 1.4680 | 33.3% | 1.5585 | 1.4208 | 1.6704 | 23.7% | 1.6756 | 1.6347 |
+| **Fund-only** | **1.2047** | **48.7%** | **1.1951** | **1.1951** | **1.4967** | **32.0%** | **1.4943** | **1.4943** |
+| Full (Fund + Macro) | 1.3585 | 37.2% | 1.3478 | 1.2161 | 1.5731 | 30.8% | 1.5646 | 1.4977 |
 
 Sample sizes: `strict_live` Q `126/78` & Pos `6,093/4,556`; `report` / `filing_overlap` Q `138/78` & Pos `6,711/4,556`.
 
-**Honest takeaway:** Removing leaks, splits, `PRN` noise, and paired option-hedge pollution pushed **`Fund-only`** to **`1.1980` LL / `44.9%` acc** (`strict_live`) and **`1.1742` LL / `44.9%` acc** (`report`), winning every leak-free benchmark. Only `filing_overlap` (which peeks 45 days into target-quarter macro) edges lower on quarter LL (`1.1637`).
+**Honest takeaway:** Adding deterministic **OpenFIGI + `yfinance`** sector resolution (`mc/funds/resolve.py`) cut `"other"` from **`62.5%` → `7.4%`** and pushed **`Fund-only`** accuracy to **`48.7%`** (`strict_live`) and **`46.2%`** (`report`), beating `Full (Fund + Macro)` across **every** mode including `filing_overlap`. Raw FRED macro conditioning still overfits — motivating compressed PCA + Ridge conditioning next.
 
 ## Limitations
 
@@ -80,7 +80,7 @@ Sample sizes: `strict_live` Q `126/78` & Pos `6,093/4,556`; `report` / `filing_o
   - **Strike price, expiration date, and delta are not disclosed**, so an ATM protective put looks identical to a far-OTM tail-risk option.
   - Because **short stock positions are hidden**, a `directional_call` may actually be hedging an undisclosed short stock leg (common in multi-strategy books like Citadel), and `paired_vol` cannot distinguish market-making from directional spreads.
   - In our 12-fund sample, 6 funds hold zero reportable options in their top 200 holdings (`strict_live`: `1,139` `paired_vol`, `289` `directional_call`, `115` `protective_put`, `105` `standalone_put`, `29` `index_hedge`).
-- **Sector coverage:** About **62.5%** of positions remain in the `"other"` sector bucket under the regex classifier.
+- **Sector coverage:** `mc/funds/resolve.py` maps CUSIP/CINS codes via OpenFIGI (`1,122 / 1,187` resolved = `94.5%`) + `yfinance` (`920 / 1,122` enriched = `82.0%`), cutting `"other"` from `62.5%` to **`7.4%`** (`0` cross-fund implied-price anomalies flagged at `2.5×`). Remaining rows are mostly delisted/acquired tickers or corporate bonds.
 
 ## Quickstart
 

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .fetch import CACHE_DIR, load_fred_csv
+from .resolve import CUSIP_MAP_PATH, load_cusip_map
 
 SECTORS: tuple[str, ...] = (
     "tech_growth",
@@ -34,6 +35,10 @@ SECTORS: tuple[str, ...] = (
     "gold_metals",
     "cash_treasury",
     "broad_index",
+    "financials",
+    "industrials",
+    "consumer_cyclical",
+    "real_estate",
     "other",
 )
 
@@ -100,8 +105,19 @@ _SECTOR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def classify_sector(issuer: str, put_call: str = "EQ") -> str:
-    """Word-boundary sector/style bucketizer for 13F issuer names."""
+def classify_sector(
+    issuer: str,
+    put_call: str = "EQ",
+    cusip: str | None = None,
+    cusip_map: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """Resolve sector via cached OpenFIGI+yfinance map first, regex fallback second."""
+    if cusip and cusip_map:
+        entry = cusip_map.get(cusip.strip().upper())
+        if entry:
+            bkt = entry.get("bucket")
+            if bkt and bkt != "other" and bkt in SECTORS:
+                return bkt
     u = issuer.upper()
     for sector, pat in _SECTOR_PATTERNS:
         if pat.search(u):
@@ -227,7 +243,11 @@ def _detect_split_factor(s_prev: float, s_cur: float, v_prev: float, v_cur: floa
     return best_k
 
 
-def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def compute_transition(
+    prev_f: dict[str, Any],
+    cur_f: dict[str, Any],
+    cusip_map: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Compute split-adjusted, PRN-safe share-based active flows.
 
     Returns (quarter_summary, position_records).
@@ -275,7 +295,7 @@ def compute_transition(prev_f: dict[str, Any], cur_f: dict[str, Any]) -> tuple[d
         v_prev = float(p["value"]) if p else 0.0
         v_cur = float(c["value"]) if c else 0.0
         issuer = (c or p)["issuer"]
-        sector = classify_sector(issuer, put_call)
+        sector = classify_sector(issuer, put_call, cusip=cusip, cusip_map=cusip_map)
         opt_role = classify_option_role(cusip, issuer, put_call, eq_cusips, put_cusips, call_cusips)
         option_role_counts[opt_role] += 1
 
@@ -404,6 +424,8 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
     sec_dir = cache_dir / "sec"
     fred_dir = cache_dir / "fred"
     fred = {p.stem: load_fred_csv(p.stem, fred_dir) for p in sorted(fred_dir.glob("*.csv"))}
+    cmap_path = cache_dir / "cusip_map.json"
+    cusip_map = load_cusip_map(cmap_path) if cmap_path.exists() else {}
 
     quarters_rows: list[dict[str, Any]] = []
     position_rows: list[dict[str, Any]] = []
@@ -419,7 +441,7 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
         # Precompute every consecutive transition (q-1 -> q).
         transitions: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for i in range(1, len(filings)):
-            transitions.append(compute_transition(filings[i - 1], filings[i]))
+            transitions.append(compute_transition(filings[i - 1], filings[i], cusip_map=cusip_map))
 
         q_count = 0
         lags = []

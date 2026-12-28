@@ -96,6 +96,17 @@ def cmd_simulate(args: argparse.Namespace) -> None:
         print(f"  {tp['prob']*100:5.1f}% [{lo*100:4.1f}-{hi*100:4.1f}%]  " + " -> ".join(tp["path"]))
 
 
+def cmd_resolve(args: argparse.Namespace) -> None:
+    from .resolve import find_filing_anomalies, resolve_cusips
+
+    res = resolve_cusips(min_weight=args.min_weight, enrich_yf=not args.no_yf, max_new=args.max_new)
+    print(f"CUSIP resolve summary: {res}")
+    anomalies = find_filing_anomalies()
+    print(f"Cross-fund implied-price anomalies flagged: {len(anomalies)} (saved to .local/funds/filing_anomalies.csv)")
+    for a in anomalies[:8]:
+        print(f"  {a['report_date']} {a['fund']:12s} {a['issuer']:24s} px={a['implied_price']} vs med={a['median_price']} ({a['ratio_to_median']}x)")
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf8")
     parser = argparse.ArgumentParser(description="SEC 13F hedge-fund & FRED macro simulation.")
@@ -123,6 +134,12 @@ def main() -> None:
     p_s.add_argument("--rollouts", type=int, default=5000)
     p_s.add_argument("--seed", type=int, default=42)
     p_s.set_defaults(func=cmd_simulate)
+
+    p_r = sub.add_parser("resolve")
+    p_r.add_argument("--min-weight", type=float, default=0.002)
+    p_r.add_argument("--max-new", type=int, default=0)
+    p_r.add_argument("--no-yf", action="store_true")
+    p_r.set_defaults(func=cmd_resolve)
 
     args = parser.parse_args()
     args.func(args)

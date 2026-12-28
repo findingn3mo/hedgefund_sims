@@ -226,6 +226,46 @@ class FundsTest(unittest.TestCase):
         roles = {p["option_role"] for p in pos}
         self.assertEqual(roles, {"equity", "paired_vol"})
 
+    def test_cusip_resolver_cins_routing_and_anomalies(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch, MagicMock
+        from mc.funds.resolve import find_filing_anomalies, map_yf_to_bucket, query_openfigi_batch
+
+        # 1. Verify CINS (letter prefix) vs CUSIP routing and US ticker preference.
+        fake_resp = MagicMock()
+        fake_resp.json.return_value = [
+            {"data": [{"ticker": "NVDA", "name": "NVIDIA", "exchCode": "US", "securityType": "Common Stock"}]},
+            {"data": [{"ticker": "ASML", "name": "ASML HLDG", "exchCode": "US", "securityType": "NY Reg Shrs"}]},
+        ]
+        with patch("mc.funds.resolve.requests.post", return_value=fake_resp) as mpost:
+            out = query_openfigi_batch(["67066G104", "N07059210"])
+            jobs = mpost.call_args.kwargs["json"]
+            self.assertEqual(jobs[0]["idType"], "ID_CUSIP")
+            self.assertEqual(jobs[1]["idType"], "ID_CINS")
+            self.assertEqual(out["67066G104"]["ticker"], "NVDA")
+            self.assertEqual(out["N07059210"]["ticker"], "ASML")
+
+        # 2. Verify Yahoo Finance sector mapping + cusip_map precedence.
+        self.assertEqual(map_yf_to_bucket("EQUITY", "Financial Services", "Banks - Diversified"), "financials")
+        self.assertEqual(map_yf_to_bucket("EQUITY", "Basic Materials", "Gold"), "gold_metals")
+        self.assertEqual(map_yf_to_bucket("ETF", "", "", "ISHARES 0-3 MONTH TREASURY BOND ETF"), "cash_treasury")
+        self.assertEqual(classify_sector("MYSTERY CORP", cusip="123456789", cusip_map={"123456789": {"bucket": "financials"}}), "financials")
+
+        # 3. Verify cross-fund implied-price anomaly detection.
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td) / "sec"
+            sdir.mkdir()
+            for fk, px in (("f1", 100.0), ("f2", 101.0), ("f3", 10.0)):
+                (sdir / f"{fk}.json").write_text(json.dumps({
+                    "key": fk, "filings": [{"report_date": "2025-03-31", "holdings": [
+                        {"cusip": "037833100", "issuer": "APPLE", "put_call": "EQ", "sh_type": "SH", "shares": 10.0, "value": 10.0 * px}
+                    ]}]
+                }), encoding="utf8")
+            anom = find_filing_anomalies(sec_dir=sdir, out_csv=Path(td) / "anom.csv")
+            self.assertEqual(len(anom), 1)
+            self.assertEqual(anom[0]["fund"], "f3")
+
     def test_particle_filter_infers_fund_style(self):
         model = FundDecisionModel(prior_cov_scale=1.0)
         pf = ParticleFilter(model, num_particles=1500, seed=0, rejuvenate=True)
