@@ -67,6 +67,7 @@ python -m mc.funds.cli fetch --quarters 20 --user-agent "Name email@domain.com"
 python -m mc.funds.cli resolve --min-weight 0.002
 python -m mc.funds.cli build --asof all
 python -m mc.funds.cli fit
+python -m mc.funds.eval_advanced
 python -m mc.funds.cli simulate --fund berkshire --scenario current --asof strict_live --rollouts 5000
 python -m mc.funds.export_dashboard
 ```

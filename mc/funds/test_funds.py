@@ -266,6 +266,42 @@ class FundsTest(unittest.TestCase):
             self.assertEqual(len(anom), 1)
             self.assertEqual(anom[0]["fund"], "f3")
 
+    def test_macro_pca_calibration_and_dm_test(self):
+        from mc.funds.eval_advanced import (
+            apply_dirichlet,
+            fit_dirichlet_odir,
+            fit_macro_pca,
+            fit_temperature_scaling,
+            newey_west_dm_test,
+            transform_macro_pca,
+        )
+
+        rng = np.random.default_rng(7)
+        x_tr = rng.normal(size=(40, 8))
+        x_te = rng.normal(size=(10, 8))
+        pca = fit_macro_pca(x_tr, k=2)
+        self.assertEqual(transform_macro_pca(x_te, pca).shape, (10, 2))
+        self.assertAlmostEqual(float(np.sum(pca["var_explained"])), min(1.0, float(np.sum(pca["var_explained"]))), places=6)
+
+        # Overconfident wrong logits -> temperature T > 1.0 softens probabilities.
+        logits = np.array([[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [5.0, 0.0, 0.0], [0.0, 5.0, 0.0]])
+        y = np.array([1, 0, 0, 1])
+        t_hat = fit_temperature_scaling(logits, y)
+        self.assertGreater(t_hat, 1.5)
+
+        # Dirichlet ODIR returns valid probability simplex.
+        pr = np.array([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.2, 0.2, 0.6], [0.6, 0.3, 0.1]])
+        w, b = fit_dirichlet_odir(pr, np.array([0, 1, 2, 0]))
+        cal = apply_dirichlet(pr, w, b)
+        self.assertTrue(np.allclose(cal.sum(axis=1), 1.0, atol=1e-6))
+
+        # Newey-West DM test: strictly lower loss A -> negative mean_diff, p < 0.01.
+        a = rng.normal(1.0, 0.05, size=60)
+        b_loss = rng.normal(1.5, 0.05, size=60)
+        dm = newey_west_dm_test(a, b_loss)
+        self.assertLess(dm["mean_diff"], -0.3)
+        self.assertLess(dm["p_value"], 0.01)
+
     def test_particle_filter_infers_fund_style(self):
         model = FundDecisionModel(prior_cov_scale=1.0)
         pf = ParticleFilter(model, num_particles=1500, seed=0, rejuvenate=True)

@@ -70,7 +70,22 @@ Average real 13F filing lag: **44.9 days** (min 34, max 48).
 
 Sample sizes: `strict_live` Q `126/78` & Pos `6,093/4,556`; `report` / `filing_overlap` Q `138/78` & Pos `6,711/4,556`.
 
-**Honest takeaway:** Adding deterministic **OpenFIGI + `yfinance`** sector resolution (`mc/funds/resolve.py`) cut `"other"` from **`62.5%` → `7.4%`** and pushed **`Fund-only`** accuracy to **`48.7%`** (`strict_live`) and **`46.2%`** (`report`), beating `Full (Fund + Macro)` across **every** mode including `filing_overlap`. Raw FRED macro conditioning still overfits — motivating compressed PCA + Ridge conditioning next.
+**Honest takeaway:** Adding deterministic **OpenFIGI + `yfinance`** sector resolution (`mc/funds/resolve.py`) cut `"other"` from **`62.5%` → `7.4%`** and pushed **`Fund-only`** accuracy to **`48.7%`** (`strict_live`) and **`46.2%`** (`report`), beating `Full (Fund + Macro)` across **every** mode including `filing_overlap` (`1.2161` vs `1.1951`).
+
+## Step 2: Macro PCA, Nested Ridge CV, Calibration (ODIR), and $\Delta$DM Test (`mc/funds/eval_advanced.py`)
+
+Pure NumPy/SciPy (zero `sklearn`/`torch`). Every scaler, PCA basis, Ridge penalty, and calibrator is fitted strictly inside the training split (expanding chronological OOF folds):
+
+| Model | `strict_live` LL / Acc / Brier / ECE | `report` LL / Acc / Brier / ECE | `filing_overlap` LL / Acc / Brier / ECE |
+|---|---:|---:|---:|
+| `fund_only` (CV `l2_fund=1–2`) | `1.1779` / **`48.7%`** / `0.6231` / **`0.0463`** | `1.1448` / `47.4%` / `0.6091` / `0.0569` | `1.1448` / `47.4%` / `0.6091` / `0.0569` |
+| `pca_ridge` (`k=2`, nested CV) | `1.1780` / **`48.7%`** / `0.6232` / **`0.0460`** | `1.1449` / `47.4%` / `0.6092` / `0.0573` | `1.1450` / `47.4%` / `0.6091` / `0.0569` |
+| `pca_ridge_dirichlet` (ODIR) | **`1.1691`** / `46.2%` / **`0.6158`** / `0.0694` | **`1.1392`** / **`48.7%`** / **`0.6015`** / `0.0746` | **`1.1422`** / **`48.7%`** / **`0.6024`** / `0.0770` |
+| `fund_only_temp` (rejected) | `1.2904` (`p=0.0000` worse!) | `1.2809` (`p=0.0003` worse!) | `1.2809` (`p=0.0003` worse!) |
+
+- **Macro PCA + Ridge CV proved graceful fallback:** Dense `k=2` PCA captured `76–77.5%` of stationary macro variance (`yield_slope`, `log_vix`, etc.), and nested CV **automatically chose `l2_macro = 100,000`** in all 3 modes — pulling macro slopes cleanly to zero and eliminating the `1.3585` overfitting blowup (`ΔDM p = 0.33–0.69`).
+- **Dirichlet (ODIR)** nudged LL and Brier lower across all 3 modes, though **not** statistically significant at `n_test = 78` (`ΔDM p = 0.73–0.92`).
+- **Temperature Scaling (`T = 1.63–2.12`) hurt significantly (`p < 0.001`)** because the L2-regularized model was already well-calibrated (`ECE = 0.046–0.057`).
 
 ## Limitations
 
