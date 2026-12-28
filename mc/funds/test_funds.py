@@ -302,6 +302,101 @@ class FundsTest(unittest.TestCase):
         self.assertLess(dm["mean_diff"], -0.3)
         self.assertLess(dm["p_value"], 0.01)
 
+    def test_parse_primary_doc_meta_types(self):
+        from mc.funds.amendments import parse_primary_doc_meta
+
+        xml_new = b"""<edgarSubmission xmlns="http://www.sec.gov/edgar/thirteenffiler">
+          <formData><coverPage><isAmendment>true</isAmendment><amendmentInfo>
+            <amendmentType>NEW HOLDINGS</amendmentType>
+          </amendmentInfo></coverPage></formData></edgarSubmission>"""
+        meta_new = parse_primary_doc_meta(xml_new)
+        self.assertTrue(meta_new["is_amendment"])
+        self.assertEqual(meta_new["amendment_type"], "NEW HOLDINGS")
+
+        xml_rest = b"""<edgarSubmission><isAmendment>true</isAmendment>
+          <amendmentType>RESTATEMENT</amendmentType><isOmitted>true</isOmitted></edgarSubmission>"""
+        meta_rest = parse_primary_doc_meta(xml_rest)
+        self.assertEqual(meta_rest["amendment_type"], "RESTATEMENT")
+        self.assertTrue(meta_rest["confidential_omitted"])
+
+    def test_amendment_reconcile_respects_asof_date_and_truncation(self):
+        from mc.funds.amendments import reconcile_snapshot
+
+        base = {
+            "report_date": "2023-12-31",
+            "filing_date": "2024-02-14",
+            "total_value": 1000.0,
+            "put_value": 0.0,
+            "call_value": 0.0,
+            "num_positions": 5,  # truncated base: only top 1 holding stored
+            "holdings": [{"cusip": "AAA", "issuer": "A", "put_call": "EQ", "sh_type": "SH", "shares": 10.0, "value": 400.0}],
+        }
+        amends = [
+            {
+                "report_date": "2023-12-31",
+                "filing_date": "2024-05-15",
+                "amendment_type": "NEW HOLDINGS",
+                "num_positions": 1,
+                "total_value": 250.0,
+                "holdings": [{"cusip": "BBB", "issuer": "B", "put_call": "EQ", "sh_type": "SH", "shares": 5.0, "value": 250.0}],
+            }
+        ]
+        # Before amendment filing_date -> untouched!
+        early = reconcile_snapshot(base, amends, asof_date="2024-03-31")
+        self.assertEqual(early["total_value"], 1000.0)
+        self.assertEqual(len(early["holdings"]), 1)
+
+        # On/after amendment filing_date -> merged by delta without dropping tail AUM!
+        late = reconcile_snapshot(base, amends, asof_date="2024-05-15")
+        self.assertEqual(late["total_value"], 1250.0)
+        self.assertEqual(late["num_positions"], 6)
+        self.assertEqual({h["cusip"] for h in late["holdings"]}, {"AAA", "BBB"})
+
+        # Truncated RESTATEMENT preserves pre-truncation total_value.
+        rest_amends = [
+            {
+                "report_date": "2023-12-31",
+                "filing_date": "2024-03-01",
+                "amendment_type": "RESTATEMENT",
+                "num_positions": 500,
+                "total_value": 980.0,
+                "holdings": [{"cusip": "AAA", "issuer": "A", "put_call": "EQ", "sh_type": "SH", "shares": 9.0, "value": 360.0}],
+            }
+        ]
+        rest = reconcile_snapshot(base, rest_amends, asof_date="2024-03-31")
+        self.assertEqual(rest["total_value"], 980.0)
+        self.assertEqual(rest["num_positions"], 500)
+
+    def test_hierarchical_and_ema_baselines_causal(self):
+        from mc.funds.hierarchical import _ndcg_at_k, fit_hierarchical_quarter, predict_ema_baseline, predict_hierarchical
+
+        rows = [
+            {"fund": "berkshire", "report_date": "2024-03-31", "filing_date": "2024-05-15", "cutoff_date": "2023-12-31", "action": "hold_steady"},
+            {"fund": "berkshire", "report_date": "2024-06-30", "filing_date": "2024-08-14", "cutoff_date": "2024-03-31", "action": "risk_on"},
+            {"fund": "berkshire", "report_date": "2024-09-30", "filing_date": "2024-11-14", "cutoff_date": "2024-06-30", "action": "defensive"},
+            {"fund": "coatue", "report_date": "2024-03-31", "filing_date": "2024-05-15", "cutoff_date": "2023-12-31", "action": "risk_on"},
+            {"fund": "coatue", "report_date": "2024-06-30", "filing_date": "2024-08-14", "cutoff_date": "2024-03-31", "action": "risk_on"},
+            {"fund": "coatue", "report_date": "2024-09-30", "filing_date": "2024-11-14", "cutoff_date": "2024-06-30", "action": "hold_steady"},
+        ]
+        a_idx = {a: i for i, a in enumerate(QUARTER_ACTIONS)}
+        y_tr = np.array([a_idx[r["action"]] for r in rows], dtype=np.int64)
+        mod = fit_hierarchical_quarter(rows, y_tr, ["berkshire", "coatue"], l2_group=2.0, l2_fund=4.0)
+        probs = predict_hierarchical(mod, rows[:2])
+        self.assertTrue(np.allclose(probs.sum(axis=1), 1.0, atol=1e-6))
+
+        # strict_live EMA for 2024-09-30 (cutoff=2024-06-30) MUST see only 2024-03-31 (filed 2024-05-15),
+        # NOT 2024-06-30 (filed 2024-08-14 > cutoff)!
+        te = [rows[2]]
+        p_live = predict_ema_baseline(rows, te, decay=0.0, smooth=0.0, strict_live=True)
+        self.assertAlmostEqual(float(p_live[0, a_idx["hold_steady"]]), 1.0, places=6)
+        self.assertAlmostEqual(float(p_live[0, a_idx["risk_on"]]), 0.0, places=6)
+
+        # NDCG@K bounds & exact match.
+        self.assertAlmostEqual(_ndcg_at_k({"A": 0.6, "B": 0.4}, {"A": 0.9, "B": 0.1}, k=2), 1.0, places=6)
+        ndcg_rev = _ndcg_at_k({"A": 0.9, "B": 0.1}, {"A": 0.1, "B": 0.9}, k=2)
+        self.assertGreaterEqual(ndcg_rev, 0.0)
+        self.assertLess(ndcg_rev, 1.0)
+
     def test_particle_filter_infers_fund_style(self):
         model = FundDecisionModel(prior_cov_scale=1.0)
         pf = ParticleFilter(model, num_particles=1500, seed=0, rejuvenate=True)

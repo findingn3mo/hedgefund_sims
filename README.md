@@ -66,9 +66,9 @@ Average real 13F filing lag: **44.9 days** (min 34, max 48).
 | Global prior | 1.3491 | 41.0% | 1.3610 | 1.3610 | 1.5986 | 25.4% | 1.5983 | 1.5983 |
 | Macro-only | 1.4680 | 33.3% | 1.5585 | 1.4208 | 1.6704 | 23.7% | 1.6756 | 1.6347 |
 | **Fund-only** | **1.2047** | **48.7%** | **1.1951** | **1.1951** | **1.4967** | **32.0%** | **1.4943** | **1.4943** |
-| Full (Fund + Macro) | 1.3585 | 37.2% | 1.3478 | 1.2161 | 1.5731 | 30.8% | 1.5646 | 1.4977 |
+| Full (Fund + Macro) | 1.3584 | 37.2% | 1.3479 | 1.2161 | 1.5718 | 30.7% | 1.5626 | 1.4966 |
 
-Sample sizes: `strict_live` Q `126/78` & Pos `6,093/4,556`; `report` / `filing_overlap` Q `138/78` & Pos `6,711/4,556`.
+Sample sizes: `strict_live` Q `126/78` & Pos `6,096/4,557`; `report` / `filing_overlap` Q `138/78` & Pos `6,715/4,557`.
 
 **Honest takeaway:** Adding deterministic **OpenFIGI + `yfinance`** sector resolution (`mc/funds/resolve.py`) cut `"other"` from **`62.5%` → `7.4%`** and pushed **`Fund-only`** accuracy to **`48.7%`** (`strict_live`) and **`46.2%`** (`report`), beating `Full (Fund + Macro)` across **every** mode including `filing_overlap` (`1.2161` vs `1.1951`).
 
@@ -79,13 +79,29 @@ Pure NumPy/SciPy (zero `sklearn`/`torch`). Every scaler, PCA basis, Ridge penalt
 | Model | `strict_live` LL / Acc / Brier / ECE | `report` LL / Acc / Brier / ECE | `filing_overlap` LL / Acc / Brier / ECE |
 |---|---:|---:|---:|
 | `fund_only` (CV `l2_fund=1–2`) | `1.1779` / **`48.7%`** / `0.6231` / **`0.0463`** | `1.1448` / `47.4%` / `0.6091` / `0.0569` | `1.1448` / `47.4%` / `0.6091` / `0.0569` |
-| `pca_ridge` (`k=2`, nested CV) | `1.1780` / **`48.7%`** / `0.6232` / **`0.0460`** | `1.1449` / `47.4%` / `0.6092` / `0.0573` | `1.1450` / `47.4%` / `0.6091` / `0.0569` |
-| `pca_ridge_dirichlet` (ODIR) | **`1.1691`** / `46.2%` / **`0.6158`** / `0.0694` | **`1.1392`** / **`48.7%`** / **`0.6015`** / `0.0746` | **`1.1422`** / **`48.7%`** / **`0.6024`** / `0.0770` |
+| `pca_ridge` (`k=2`, nested CV) | `1.1783` / **`48.7%`** / `0.6233` / **`0.0466`** | `1.2604` / `46.2%` / `0.6627` / `0.1538` | `1.1447` / `47.4%` / `0.6090` / `0.0571` |
+| `pca_ridge_dirichlet` (ODIR) | **`1.1639`** / `46.2%` / **`0.6146`** / **`0.0465`** | `1.2262` / `46.2%` / `0.6394` / `0.1525` | **`1.1415`** / **`48.7%`** / **`0.6022`** / `0.0765` |
 | `fund_only_temp` (rejected) | `1.2904` (`p=0.0000` worse!) | `1.2809` (`p=0.0003` worse!) | `1.2809` (`p=0.0003` worse!) |
 
-- **Macro PCA + Ridge CV proved graceful fallback:** Dense `k=2` PCA captured `76–77.5%` of stationary macro variance (`yield_slope`, `log_vix`, etc.), and nested CV **automatically chose `l2_macro = 100,000`** in all 3 modes — pulling macro slopes cleanly to zero and eliminating the `1.3585` overfitting blowup (`ΔDM p = 0.33–0.69`).
-- **Dirichlet (ODIR)** nudged LL and Brier lower across all 3 modes, though **not** statistically significant at `n_test = 78` (`ΔDM p = 0.73–0.92`).
-- **Temperature Scaling (`T = 1.63–2.12`) hurt significantly (`p < 0.001`)** because the L2-regularized model was already well-calibrated (`ECE = 0.046–0.057`).
+- **Macro PCA + Ridge CV confirmed macro instability:** Dense `k=2` PCA captured `76–77.5%` of stationary macro variance (`yield_slope`, `log_vix`, etc.). In `strict_live` and `filing_overlap`, nested CV **automatically chose `l2_macro = 100,000`** (graceful fallback to `Fund-only`, eliminating the `1.3584` blowup). In `report`, CV happened to select `l2_macro = 16.0` after amendment reconciliation, immediately degrading LL from `1.1448 → 1.2604` (`ΔDM p = 0.0057` worse!) — reinforcing that macro slopes do not generalize across regimes.
+- **Dirichlet (ODIR)** nudged `strict_live` (`1.1639`) and `filing_overlap` (`1.1415`) slightly lower, though **not** statistically significant at `n_test = 78` (`ΔDM p = 0.56–0.90`).
+- **Temperature Scaling (`T = 1.46–2.12`) hurt significantly (`p < 0.001`)** because the L2-regularized model was already well-calibrated (`ECE = 0.046–0.057`).
+
+## Step 3: Bitemporal `13F-HR/A` Amendments, Hierarchical Pooling & Baselines (`mc/funds/amendments.py`, `mc/funds/hierarchical.py`)
+
+- **Real SEC `13F-HR/A` reconciliation:** Fetched **16 amendments** across 6 funds since `2020-01-01` (`berkshire`: 5 incl. confidential `NEW HOLDINGS`, `citadel`: 4, `pershing`: 2, `duquesne`: 2, `coatue`: 2, `scion`: 1); 8 amended filings lie inside the 20-quarter base window (`berkshire`: 3, `pershing`: 2, `citadel`: 1, `coatue`: 1, `scion`: 1). `RESTATEMENT` replaces base holdings while preserving pre-truncation totals; `NEW HOLDINGS` merges confidential positions via exact `(cusip, put_call)` value deltas (never losing tail AUM on truncated large funds like Citadel's 13,572-row filing). Feature states in `strict_live` apply amendments **only** when `filing_date <= cutoff_date` (`3` state rows updated, `0` quarter-label flips).
+- **Portfolio weight persistence (`NDCG@10`, `n=96` held-out quarters):** `persistent_ndcg@10 = 0.8442` vs `ema_0.5_ndcg@10 = 0.8177` vs `uniform_ndcg@10 = 0.3699` (naive beat-uniform benchmarks are misleading in 13F data).
+
+| Model (Quarter-level) | `strict_live` LL / Acc / Brier / ECE | `report` LL / Acc / Brier / ECE |
+|---|---:|---:|
+| `global_complete_pool` | `1.3491` / `41.0%` / `0.7131` / `0.0973` | `1.3610` / `29.5%` / `0.7198` / `0.0012` |
+| `no_pool_fund` | `1.2292` / **`50.0%`** / `0.6329` / `0.0989` | `1.1984` / **`50.0%`** / `0.6140` / `0.0896` |
+| `persistent_lag1` (causal) | `1.4642` / `44.9%` / `0.8021` / `0.2938` | `1.4442` / `46.2%` / `0.7862` / `0.2795` |
+| `ema_decay_0.65` (causal) | `1.2067` / `41.0%` / `0.6605` / `0.1581` | `1.1650` / `46.2%` / `0.6353` / `0.1567` |
+| **`flat_partial_pool` (CV `l2=1.0`)** | **`1.1679`** / **`50.0%`** / **`0.6201`** / **`0.0586`** | **`1.1454`** / `47.4%` / **`0.6093`** / **`0.0573`** |
+| `style_hierarchical` (4 clusters) | `1.1895` / `48.7%` / `0.6322` / `0.0856` | `1.1474` / `47.4%` / `0.6122` / `0.0652` |
+
+- **Honest verdict:** After enforcing strict `filing_date <= cutoff_date` causality on `strict_live` EMA/Persistent baselines, **`flat_partial_pool` beats every baseline** — including `style_hierarchical` (`strict_live ΔDM = +0.0216, p = 0.3202`; `report ΔDM = +0.0020, p = 0.8507`). With 12 funds × 17–18 quarters, hand-assigned 4-cluster style pooling adds variance without beating simple flat L2 shrinkage toward the global prior.
 
 ## Limitations
 

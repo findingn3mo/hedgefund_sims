@@ -57,6 +57,15 @@ Evaluated in `mc/funds/features.py` using split-adjusted, `PRN`-excluded active 
 - **Sector coverage:** `mc/funds/resolve.py` maps CUSIP/CINS codes via OpenFIGI (`ID_CUSIP`/`ID_CINS`, `1,122 / 1,187` resolved = `94.5%`) + `yfinance` (`920 / 1,122` enriched = `82.0%`), cutting `"other"` from `62.5%` to **`7.4%`** (remaining rows are mostly delisted/acquired tickers or corporate bonds). Regex fallback runs only for unresolved rows or offline tests.
 - **Cross-fund anomaly check:** `find_filing_anomalies()` compares each holding's implied share price (`value / shares`) against the cross-fund quarter median (`0` anomalies flagged at `2.5×` threshold).
 
+## Step 3: Bitemporal `13F-HR/A` Amendments, Hierarchical Pooling & Baselines
+
+- **SEC `13F-HR/A` reconciler (`mc/funds/amendments.py`):** Fetched **16 real amendments** across 6 funds since `2020-01-01` (`berkshire`: 5 incl. confidential `NEW HOLDINGS`, `citadel`: 4, `pershing`: 2, `duquesne`: 2, `coatue`: 2, `scion`: 1). Eight amended filings fall inside the 20-quarter base window (`berkshire`: 3, `pershing`: 2, `citadel`: 1, `coatue`: 1, `scion`: 1). `RESTATEMENT` replaces the filing while preserving pre-truncation totals; `NEW HOLDINGS` merges newly revealed confidential rows by `(cusip, put_call)` value deltas (never losing tail AUM on truncated large funds like Citadel's 13,572-row filing). Feature states in `strict_live` apply amendments **only** when `filing_date <= cutoff_date` (`3` state rows updated, `0` quarter-label flips).
+- **Portfolio weight persistence (`NDCG@10`, `n=96` held-out quarters):** `persistent_ndcg@10 = 0.8442`, `ema_0.5_ndcg@10 = 0.8177`, `uniform_ndcg@10 = 0.3699` — showing why holding last quarter's exact weights is a strong bar that any allocation model must clear.
+- **Hierarchical style pooling vs flat partial pooling & causal baselines (`mc/funds/hierarchical.py`):**
+  - `strict_live` (`flat_l2=1.0`, `hier=(4.0, 4.0)`): `flat_partial_pool` **`1.1679` / `50.0%` acc** (Brier `0.6201`, ECE `0.0586`) beats `style_hierarchical` (`1.1895` / `48.7%`, `ΔDM p=0.3202`), causal `ema_decay_0.65` (`1.2067` / `41.0%`), `no_pool_fund` (`1.2292` / `50.0%`), `global_complete_pool` (`1.3491` / `41.0%`), and `persistent_lag1` (`1.4642` / `44.9%`).
+  - `report` (`flat_l2=1.0`, `hier=(2.0, 2.0)`): `flat_partial_pool` **`1.1454` / `47.4%` acc** vs `style_hierarchical` `1.1474` / `47.4%` (`ΔDM p=0.8507`), `ema_decay_0.65` `1.1650` / `46.2%`, `no_pool_fund` `1.1984` / `50.0%`, `global_complete_pool` `1.3610` / `29.5%`, `persistent_lag1` `1.4442` / `46.2%`.
+  - **Honest takeaway:** With 12 funds × 17–18 quarters, hand-assigned 4-cluster style pooling adds variance without outperforming simple flat L2 shrinkage toward the global prior.
+
 ## Run it
 
 Raw downloads are cached strictly in gitignored `.local/funds/`. SEC EDGAR requires a contact `User-Agent` header via `--user-agent` or `SEC_USER_AGENT`.
@@ -68,6 +77,7 @@ python -m mc.funds.cli resolve --min-weight 0.002
 python -m mc.funds.cli build --asof all
 python -m mc.funds.cli fit
 python -m mc.funds.eval_advanced
+python -m mc.funds.hierarchical
 python -m mc.funds.cli simulate --fund berkshire --scenario current --asof strict_live --rollouts 5000
 python -m mc.funds.export_dashboard
 ```

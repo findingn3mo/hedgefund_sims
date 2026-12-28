@@ -25,6 +25,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from .amendments import reconcile_snapshot
 from .fetch import CACHE_DIR, load_fred_csv
 from .resolve import CUSIP_MAP_PATH, load_cusip_map
 
@@ -426,6 +427,10 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
     fred = {p.stem: load_fred_csv(p.stem, fred_dir) for p in sorted(fred_dir.glob("*.csv"))}
     cmap_path = cache_dir / "cusip_map.json"
     cusip_map = load_cusip_map(cmap_path) if cmap_path.exists() else {}
+    amend_path = cache_dir / "amendments.json"
+    amend_map: dict[str, list[dict[str, Any]]] = (
+        json.loads(amend_path.read_text(encoding="utf8")) if amend_path.exists() else {}
+    )
 
     quarters_rows: list[dict[str, Any]] = []
     position_rows: list[dict[str, Any]] = []
@@ -437,11 +442,18 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
         if len(filings) < 4:
             continue
         fund_key = payload["key"]
+        fund_amends = amend_map.get(fund_key, [])
+
+        # Reconcile snapshots to latest known filings for ground-truth target labels when
+        # amendments exist (RESTATEMENT / confidential NEW HOLDINGS). In `strict_live`,
+        # feature states below are ALWAYS reconciled strictly as-of `cutoff` (zero look-ahead).
+        truth_filings = [reconcile_snapshot(f, fund_amends, asof_date="9999-12-31") for f in filings] if fund_amends else filings
+        amend_truth_count = sum(1 for f in truth_filings if f.get("amendments_applied"))
 
         # Precompute every consecutive transition (q-1 -> q).
         transitions: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
-        for i in range(1, len(filings)):
-            transitions.append(compute_transition(filings[i - 1], filings[i], cusip_map=cusip_map))
+        for i in range(1, len(truth_filings)):
+            transitions.append(compute_transition(truth_filings[i - 1], truth_filings[i], cusip_map=cusip_map))
 
         q_count = 0
         lags = []
@@ -453,24 +465,35 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
                 # (ending at filings[i-1], filed ~45d before filings[i]) was known before prev_f's report_date!
                 if i < 2:
                     continue
-                state_t, _ = transitions[i - 2]
-                state_f = filings[i - 1]
                 cutoff = cur_t["prev_report_date"]  # zero overlap with target trades!
+                if fund_amends:
+                    sf_prev = reconcile_snapshot(filings[i - 2], fund_amends, asof_date=cutoff)
+                    state_f = reconcile_snapshot(filings[i - 1], fund_amends, asof_date=cutoff)
+                    state_t, _ = compute_transition(sf_prev, state_f, cusip_map=cusip_map)
+                else:
+                    state_t, _ = transitions[i - 2]
+                    state_f = filings[i - 1]
                 # Verify real-time availability (filing of state_f <= cutoff).
                 state_filing_date = state_f["filing_date"]
             else:
                 if i < 1:
                     continue
-                state_t, _ = transitions[i - 1]
-                state_f = filings[i]
                 cutoff = cur_t["prev_report_date"] if mode == "report" else cur_t["prev_filing_date"]
+                if fund_amends:
+                    sf_prev = reconcile_snapshot(filings[i - 1], fund_amends, asof_date=cutoff)
+                    state_f = reconcile_snapshot(filings[i], fund_amends, asof_date=cutoff)
+                    state_t, _ = compute_transition(sf_prev, state_f, cusip_map=cusip_map)
+                else:
+                    state_t, _ = transitions[i - 1]
+                    state_f = filings[i]
                 state_filing_date = state_f["filing_date"]
 
             macro = macro_snapshot(fred, cutoff)
-            # Compute state hhi & put_ratio from `state_f` (strictly prior in strict_live!).
+            # Compute state hhi & put_ratio from `state_f` (strictly point-in-time!).
             sf_tot = max(1.0, float(state_f.get("total_value", 1.0)))
             state_hhi = sum((float(h["value"]) / sf_tot) ** 2 for h in state_f.get("holdings", []))
             state_put = float(state_f.get("put_value", 0.0)) / sf_tot
+            state_amends = len(state_f.get("amendments_applied", []))
 
             q_row = {
                 **cur_t,
@@ -480,6 +503,7 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
                 "state_hhi": round(state_hhi, 4),
                 "state_put_ratio": round(state_put, 4),
                 "state_filing_date": state_filing_date,
+                "state_amendments_applied": state_amends,
                 "cutoff_date": cutoff,
                 "macro": macro,
             }
@@ -515,6 +539,7 @@ def build_dataset(asof: str = "strict_live", cache_dir: Path = CACHE_DIR, out_pa
                 "latest_positions": int(latest_f.get("num_positions", 0)),
                 "latest_turnover": latest_t["turnover"],
                 "latest_action": latest_t["action"],
+                "amendments_in_window": amend_truth_count,
             }
         )
 
