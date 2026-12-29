@@ -117,12 +117,16 @@ Pure NumPy/SciPy (zero `sklearn`/`torch`). Every scaler, PCA basis, Ridge penalt
 
 ```sh
 pip install -r requirements.txt
+# Run all 16 offline unit tests
 python -m unittest discover -s mc/funds -p "test_funds.py" -v
 
-# SEC EDGAR requires a contact User-Agent header:
+# SEC EDGAR requires a contact User-Agent header (or SEC_USER_AGENT env var):
 python -m mc.funds.cli fetch --quarters 20 --user-agent "YourName your@email.com"
+python -m mc.funds.cli resolve --min-weight 0.002
 python -m mc.funds.cli build --asof all
 python -m mc.funds.cli fit
+python -m mc.funds.eval_advanced
+python -m mc.funds.hierarchical
 python -m mc.funds.cli simulate --fund berkshire --scenario current --asof strict_live --rollouts 5000
 python -m mc.funds.export_dashboard
 ```
