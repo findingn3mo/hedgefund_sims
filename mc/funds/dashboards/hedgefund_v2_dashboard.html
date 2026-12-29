@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>hedgefund_sims v2 — SEC 13F &amp; FRED Macro Research Dashboard</title>
+<style>
+:root {
+  --bg: #0b1018;
+  --panel: #131b27;
+  --panel2: #192435;
+  --line: #273449;
+  --text: #e7edf5;
+  --muted: #93a4bc;
+  --accent: #38bdf8;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --purple: #a78bfa;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { padding: 18px 24px 12px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #101826, #0b1018); position: sticky; top: 0; z-index: 20; }
+header h1 { margin: 0 0 4px; font-size: 20px; }
+.sub { color: var(--muted); font-size: 12.5px; }
+nav.tabs { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+nav.tabs button { background: var(--panel); color: var(--muted); border: 1px solid var(--line); padding: 7px 14px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; }
+nav.tabs button.active { background: var(--accent); color: #05131f; border-color: var(--accent); font-weight: 600; }
+main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.kpi .val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.kpi .note { color: var(--muted); font-size: 11.5px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+.card h2 { margin: 0 0 10px; font-size: 15.5px; }
+.card h3 { margin: 12px 0 6px; font-size: 13px; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+@media (max-width: 920px) { .grid2 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-size: 12.6px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; user-select: none; }
+th.sortable { cursor: pointer; }
+td.num, th.num { text-align: right; }
+tr.highlight { background: rgba(52, 211, 153, 0.09); }
+tr.bad-row { background: rgba(248, 113, 113, 0.08); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover, tr.selected { background: rgba(56, 189, 248, 0.13); }
+.bar-wrap { background: #0c1320; border-radius: 4px; height: 11px; position: relative; overflow: hidden; min-width: 100px; }
+.bar { height: 100%; border-radius: 4px; }
+.badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.b-good { background: rgba(52,211,153,0.16); color: var(--good); }
+.b-warn { background: rgba(251,191,36,0.16); color: var(--warn); }
+.b-bad { background: rgba(248,113,113,0.16); color: var(--bad); }
+.b-info { background: rgba(56,189,248,0.16); color: var(--accent); }
+.controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+.ctrl { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+.ctrl label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+select, input[type=range] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 13px; }
+input[type=range] { padding: 0; accent-color: var(--accent); }
+.pill-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.pill-toggle button { background: var(--panel2); color: var(--muted); border: 0; padding: 6px 12px; cursor: pointer; font-size: 12px; }
+.pill-toggle button.active { background: var(--accent); color: #05131f; font-weight: 600; }
+.tree-row { display: flex; align-items: center; gap: 10px; margin: 5px 0; font-size: 12.5px; }
+.tree-q1 { border-left: 3px solid var(--accent); padding: 8px 12px; margin-bottom: 9px; background: var(--panel2); border-radius: 0 8px 8px 0; }
+.tree-q2 { margin-left: 18px; padding-left: 10px; border-left: 1px dashed #3b4c68; }
+.caveat { background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.35); border-radius: 8px; padding: 10px 13px; color: #fde68a; font-size: 12.4px; margin-top: 10px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.stacked { display: flex; height: 18px; border-radius: 4px; overflow: hidden; border: 1px solid #0b1018; }
+.slider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 16px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>hedgefund_sims v2 — SEC 13F &amp; Macro Research Dashboard</h1>
+  <div class="sub">12 Hedge Funds × 20 Quarters (Form 13F-HR + 16 13F-HR/A Amendments) · 8 FRED Macro Series · OpenFIGI + yfinance Sector Resolution ("other" 62.5% → 7.4%) · Avg Filing Lag: 44.9 Days</div>
+  <nav class="tabs">
+    <button class="active" data-tab="overview">1. Overview &amp; Model Ladder</button>
+    <button data-tab="pop">2. Population Visuals (12 Funds)</button>
+    <button data-tab="sim">3. Macro &amp; Next-Quarter Tree</button>
+    <button data-tab="funds">4. Fund Leaderboard &amp; Profile</button>
+    <button data-tab="step2">5. Macro PCA &amp; Calibration</button>
+    <button data-tab="amends">6. 13F-HR/A Amendments &amp; Limits</button>
+  </nav>
+</header>
+
+<main>
+  <!-- TAB 1: OVERVIEW -->
+  <section id="tab-overview" class="tab-pane active">
+    <div class="kpis" id="kpi-row"></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <h2 style="margin:0">Quarterly Regime Model Ladder (Chronological 70/30 Split)</h2>
+        <div class="pill-toggle" id="ov-mode">
+          <button class="active" data-mode="strict_live">Strict Live (Leak-Free)</button>
+          <button data-mode="report">Quarter-End Report</button>
+        </div>
+      </div>
+      <div class="sub" id="ov-sub" style="margin-bottom:10px"></div>
+      <div id="ladder-bars" style="margin-bottom:14px"></div>
+      <table id="ladder-table">
+        <thead>
+          <tr>
+            <th>Model (What It Uses)</th>
+            <th class="num" title="Negative log-likelihood of the actual next-quarter regime (lower is better)">Log-Loss</th>
+            <th class="num" title="Percent of held-out quarters where the top predicted regime matched">Accuracy</th>
+            <th class="num" title="Multi-class Brier score: squared probability error (lower is better)">Brier</th>
+            <th class="num" title="Expected Calibration Error: gap between predicted odds and actual hit rate (lower is better)">ECE</th>
+            <th>Takeaway</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="sub" style="margin-top:8px"><strong>Metric guide:</strong> <code>Log-Loss</code> penalizes confident wrong guesses (lower = better) · <code>Brier</code> = mean squared probability error (0 = perfect) · <code>ECE</code> = calibration gap (0 = perfectly calibrated probabilities).</div>
+      <div class="caveat">
+        <strong>Core honest finding:</strong> After fixing target-quarter turnover leakage, stock splits (82 adjusted, e.g. Chipotle 50:1), bond/PRN rows (708 excluded), paired option hedges, and replacing regex sectors with OpenFIGI + yfinance (<code>"other" 62.5% → 7.4%</code>), <strong>persistent fund style drives nearly all predictable signal.</strong> Regularized fund-only pooling beats macro regressions, naive persistence, causal EMA, and hand-assigned 4-cluster hierarchical pooling.
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: POPULATION VISUALS -->
+  <section id="tab-pop" class="tab-pane">
+    <div class="grid2">
+      <div class="card">
+        <h2>2D PCA Fund Style Map — All 12 Funds</h2>
+        <div class="sub" id="pca-sub" style="margin-bottom:8px"></div>
+        <div id="pca-svg"></div>
+        <div class="sub" style="margin-top:6px">Bubble size = latest AUM ($B) · Color = latest quarterly regime action. Click any fund dot to inspect its profile.</div>
+      </div>
+      <div class="card">
+        <h2>Turnover vs. Portfolio Concentration (HHI)</h2>
+        <div class="sub" style="margin-bottom:8px">Average quarterly active turnover vs Herfindahl concentration (higher HHI = fewer, bigger bets).</div>
+        <div id="turn-svg"></div>
+        <div class="sub" style="margin-top:6px">Bottom-right = concentrated &amp; patient (e.g., Berkshire / Pershing); top-left = diversified &amp; active (e.g., Citadel / Soros).</div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Historical Action Mix Across All 12 Funds</h2>
+        <div class="sub" style="margin-bottom:8px">Share of quarters labeled into each regime (<code>strict_live</code>, split-adjusted &amp; option-hedge filtered).</div>
+        <div id="mix-legend" class="sub" style="margin-bottom:8px"></div>
+        <div id="mix-bars"></div>
+      </div>
+      <div class="card">
+        <h2>Portfolio Persistence (<code>NDCG@10</code>) &amp; Option Roles</h2>
+        <h3>Top-10 Holdings Ranking Persistence (n = 96 Held-Out Quarters)</h3>
+        <div class="sub" style="margin-bottom:6px"><code>NDCG@10</code> (0 to 1, higher = closer ranking): measures whether predicting last quarter's top-10 holdings still ranks next quarter's actual top-10.</div>
+        <div id="ndcg-bars"></div>
+        <h3>Option / Hedge Role Breakdown (All Quarter-Transition Rows, <code>strict_live</code>)</h3>
+        <div id="opt-bars" style="margin-top:6px"></div>
+        <h3>Top Resolved Sector Buckets (<code>"other"</code> down to 7.4%)</h3>
+        <div id="sec-bars" style="margin-top:6px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: MACRO & NEXT-QUARTER TREE -->
+  <section id="tab-sim" class="tab-pane">
+    <div class="card">
+      <h2>Interactive Next-Quarter Regime &amp; 2-Step Tree</h2>
+      <div class="controls">
+        <div class="ctrl"><label>Hedge Fund</label><select id="sim-fund"></select></div>
+        <div class="ctrl"><label>Timing Mode</label>
+          <select id="sim-mode">
+            <option value="strict_live" selected>Strict Live (lag-2, zero overlap)</option>
+            <option value="report">Quarter-End Report</option>
+            <option value="filing_overlap">Filing Overlap (45d macro warning)</option>
+          </select>
+        </div>
+        <div class="ctrl"><label>Macro Scenario Preset</label><select id="sim-scen"></select></div>
+      </div>
+      <div class="slider-grid" id="macro-sliders"></div>
+      <div class="caveat" style="margin-top:10px">Note: Because nested CV shrinks macro slopes aggressively toward zero (see Tab 5), changing macro sliders shows how the unshrunk full model reacts — treat macro tilts as exploratory scenarios, not statistically proven forecasts.</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Next-Quarter Exact Action Odds (Q+1)</h2>
+        <div id="sim-q1-bars"></div>
+      </div>
+      <div class="card">
+        <h2>2-Quarter Projected Tree (Q+1 → Q+2)</h2>
+        <div id="sim-tree"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: FUND LEADERBOARD & PROFILE -->
+  <section id="tab-funds" class="tab-pane">
+    <div class="grid2">
+      <div class="card">
+        <h2>12-Fund Leaderboard (Latest 13F-HR Snapshot)</h2>
+        <div class="sub" style="margin-bottom:8px">Click a column header to sort; click any row to inspect that fund's action mix and top sectors.</div>
+        <div style="overflow-x:auto">
+          <table id="fund-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-k="name">Fund (Name / Style)</th>
+                <th class="sortable num" data-k="latest_aum_b" title="Assets Under Management reported in latest Form 13F-HR ($ billions)">AUM ($B)</th>
+                <th class="sortable num" data-k="latest_positions" title="Total reportable long US equity/ETF/option lines">Positions</th>
+                <th class="sortable num" data-k="avg_lag_days" title="Average days between quarter-end and SEC filing date (max allowed: 45d)">Avg Lag</th>
+                <th class="sortable num" data-k="latest_turnover" title="Active share-based portfolio turnover in latest quarter">Turnover</th>
+                <th class="sortable" data-k="latest_action">Latest Action</th>
+                <th class="sortable num" data-k="amendments_in_window" title="Number of SEC 13F-HR/A amendments inside the 20-quarter window">13F/A</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2 id="fp-title">Select a Fund</h2>
+        <div class="sub" id="fp-sub" style="margin-bottom:10px"></div>
+        <h3>Historical Regime Shares</h3>
+        <div id="fp-actions"></div>
+        <h3>Top Portfolio Sectors</h3>
+        <div id="fp-sectors" style="margin-top:6px"></div>
+        <h3>Recent Snapshot Metrics</h3>
+        <div id="fp-meta" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: MACRO PCA & CALIBRATION -->
+  <section id="tab-step2" class="tab-pane">
+    <div class="card">
+      <h2>Step 2 — Stationary Macro PCA, Nested Ridge CV, Calibration &amp; Diebold-Mariano Tests</h2>
+      <div class="sub" style="margin-bottom:10px">Pure NumPy/SciPy (zero sklearn/torch). Every scaler, PCA basis, Ridge penalty, and calibrator is fitted strictly inside expanding chronological training folds.</div>
+      <table id="s2-table">
+        <thead>
+          <tr>
+            <th>Timing Mode</th>
+            <th>Model (Plain-English)</th>
+            <th class="num" title="Negative log-likelihood (lower is better)">Log-Loss</th>
+            <th class="num">Acc</th>
+            <th class="num" title="Multi-class Brier score (lower is better)">Brier</th>
+            <th class="num" title="Expected Calibration Error (lower is better)">ECE</th>
+            <th class="num" title="Newey-West Diebold-Mariano loss difference vs Fund-Only (negative = better; p < 0.05 = significant)">ΔDM vs Fund-Only</th>
+            <th>Selected Penalty / Temp</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="sub" style="margin-top:8px"><strong>Parameter guide:</strong> <code>l2_fund</code> = Ridge shrinkage on fund identity · <code>l2_macro</code> = Ridge shrinkage on macro factors (<code>100,000</code> effectively turns macro off) · <code>T</code> = temperature scaling factor (<code>T &gt; 1</code> softens probabilities) · <code>ΔDM</code> = autocorrelation-robust Diebold-Mariano test.</div>
+      <div class="caveat">
+        <strong>Why <code>report</code> PCA+Ridge jumped to <code>1.2604</code>:</strong> In <code>strict_live</code> and <code>filing_overlap</code>, nested CV picked <code>l2_macro = 100,000</code> (shutting macro slopes off to match Fund-Only). After 13F-HR/A reconciliation shifted 3 rows, <code>report</code> CV picked <code>l2_macro = 16.0</code> — immediately hurting out-of-sample LL (<code>p = 0.0057</code> worse), confirming macro slopes don't generalize across regimes. Temperature scaling (<code>T = 1.46–2.12</code>) was also rejected (<code>p &lt; 0.001</code> worse).
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: 13F-HR/A AMENDMENTS & LIMITATIONS -->
+  <section id="tab-amends" class="tab-pane">
+    <div class="grid2">
+      <div class="card">
+        <h2>Fetched SEC Form <code>13F-HR/A</code> Amendments (16 Total Since 2020)</h2>
+        <div class="sub" style="margin-bottom:8px"><code>RESTATEMENT</code> replaces the filing (preserving pre-truncation AUM); <code>NEW HOLDINGS</code> merges confidentially omitted positions strictly when <code>filing_date ≤ cutoff</code> in <code>strict_live</code>.</div>
+        <div style="overflow-x:auto">
+          <table id="am-table">
+            <thead>
+              <tr><th>Fund</th><th>Report Date</th><th>Filed Date</th><th>Type</th><th class="num">Pos.</th><th class="num">Value ($B)</th><th>In 20Q?</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Action Definitions &amp; Form 13F Limitations</h2>
+        <table>
+          <thead><tr><th>Regime Label</th><th>Exact Rule (Split-Adjusted Share Flows)</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Risk-On</strong></td><td>Largest active inflow into Tech/Growth + directional calls (+ 0.35× broad index ETFs), or broad unclassified equity buying (&gt; +8%).</td></tr>
+            <tr><td><strong>Defensive</strong></td><td>Largest inflow into Healthcare / Staples / Utilities / Gold / Treasury ETFs + standalone puts.</td></tr>
+            <tr><td><strong>Commodity Hedge</strong></td><td>Largest inflow into Energy / Commodities (+ 0.6× gold/metals).</td></tr>
+            <tr><td><strong>Trim / De-Risk</strong></td><td>Net equity selling (&lt; −8% with no concentrated sector buy, or &lt; −3% with top sector &lt; 2%).</td></tr>
+            <tr><td><strong>Hold Steady</strong></td><td>Low active turnover (&lt; 6% and |net equity flow| &lt; 4%).</td></tr>
+          </tbody>
+        </table>
+        <div class="caveat">
+          <strong>Key Form 13F Limitations:</strong>
+          <ul style="margin:6px 0 0 16px;padding:0">
+            <li>Long US equities &amp; ETFs only — omits shorts, swaps/futures, non-US stocks, cash balances, and intra-quarter trades (~45-day filing lag).</li>
+            <li>Reports <strong>long options only</strong> without strike price, expiration, or delta — so protective puts, tail hedges, and short-stock-hedging calls cannot be separated with certainty.</li>
+            <li>Paired CALL+PUT rows on the same CUSIP (1,139 position rows ≥ 0.2% weight; 2,906 across all transition rows in <code>strict_live</code>) are excluded from directional labels so multi-strat volatility books (e.g., Citadel) don't pollute Risk-On / Defensive.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script id="payload" type="application/json">{"dp":{"macro_names":["fed_chg","unrate_chg","gs10_chg","cpi_yoy","sp500_qoq","oil_qoq","vix_avg"],"quarter_actions":["risk_on","defensive","commodity_hedge","trim_derisk","hold_steady"],"position_actions":["New","Add","Hold","Trim","Exit"],"sectors":["tech_growth","defensive","energy_commodity","gold_metals","cash_treasury","broad_index","financials","industrials","consumer_cyclical","real_estate","other"],"funds":[{"key":"appaloosa","name":"Appaloosa Management","sec_name":"Appaloosa LP","cik":"0001656456","style":"Opportunistic macro","filings":20,"transitions":18,"avg_lag_days":45.1,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":7.56,"latest_positions":24,"latest_turnover":0.1865,"latest_action":"risk_on","amendments_in_window":0,"last_action":"risk_on","last_state":[0.1865,0.0829,0.0329],"top_sectors":["tech_growth","energy_commodity","consumer_cyclical","defensive"]},{"key":"baupost","name":"Baupost Group","sec_name":"BAUPOST GROUP LLC/MA","cik":"0001061768","style":"Deep value","filings":20,"transitions":18,"avg_lag_days":43.8,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-13","latest_aum_b":5.05,"latest_positions":21,"latest_turnover":0.1119,"latest_action":"trim_derisk","amendments_in_window":0,"last_action":"trim_derisk","last_state":[0.1119,0.0744,0.0],"top_sectors":["tech_growth","other","defensive","consumer_cyclical"]},{"key":"berkshire","name":"Berkshire Hathaway","sec_name":"BERKSHIRE HATHAWAY INC","cik":"0001067983","style":"Concentrated value","filings":20,"transitions":18,"avg_lag_days":45.3,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":304.2,"latest_positions":30,"latest_turnover":0.0093,"latest_action":"hold_steady","amendments_in_window":3,"last_action":"hold_steady","last_state":[0.0093,0.1168,0.0],"top_sectors":["financials","defensive","tech_growth","energy_commodity"]},{"key":"bridgewater","name":"Bridgewater Associates","sec_name":"Bridgewater Associates, LP","cik":"0001350694","style":"Diversified macro","filings":20,"transitions":18,"avg_lag_days":43.9,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":22.99,"latest_positions":974,"latest_turnover":0.2508,"latest_action":"trim_derisk","amendments_in_window":0,"last_action":"trim_derisk","last_state":[0.2508,0.0396,0.0],"top_sectors":["defensive","tech_growth","consumer_cyclical","financials"]},{"key":"citadel","name":"Citadel Advisors","sec_name":"CITADEL ADVISORS LLC","cik":"0001423053","style":"Multi-strategy","filings":20,"transitions":18,"avg_lag_days":45.3,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":899.6,"latest_positions":13843,"latest_turnover":0.1016,"latest_action":"hold_steady","amendments_in_window":1,"last_action":"hold_steady","last_state":[0.1016,0.008,0.3832],"top_sectors":["tech_growth","broad_index","consumer_cyclical","financials"]},{"key":"coatue","name":"Coatue Management","sec_name":"COATUE MANAGEMENT LLC","cik":"0001135730","style":"Tech / growth","filings":20,"transitions":18,"avg_lag_days":45.3,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":54.5,"latest_positions":73,"latest_turnover":0.1664,"latest_action":"risk_on","amendments_in_window":1,"last_action":"risk_on","last_state":[0.1664,0.0486,0.0],"top_sectors":["tech_growth","consumer_cyclical","defensive","financials"]},{"key":"duquesne","name":"Duquesne Family Office","sec_name":"Duquesne Family Office LLC","cik":"0001536411","style":"Flexible macro/growth","filings":20,"transitions":18,"avg_lag_days":45.4,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":4.47,"latest_positions":65,"latest_turnover":0.321,"latest_action":"trim_derisk","amendments_in_window":0,"last_action":"trim_derisk","last_state":[0.321,0.0447,0.0],"top_sectors":["tech_growth","defensive","industrials","energy_commodity"]},{"key":"pershing","name":"Pershing Square Capital","sec_name":"Pershing Square Capital Management, L.P.","cik":"0001336528","style":"Concentrated activist","filings":20,"transitions":18,"avg_lag_days":45.2,"latest_report_date":"2026-03-31","latest_filing_date":"2026-05-15","latest_aum_b":13.71,"latest_positions":11,"latest_turnover":0.1787,"latest_action":"trim_derisk","amendments_in_window":2,"last_action":"trim_derisk","last_state":[0.1787,0.1299,0.0],"top_sectors":["consumer_cyclical","tech_growth","other","real_estate"]},{"key":"scion","name":"Scion Asset Management","sec_name":"Scion Asset Management, LLC","cik":"0001649339","style":"Contrarian / puts","filings":20,"transitions":18,"avg_lag_days":44.7,"latest_report_date":"2025-09-30","latest_filing_date":"2025-11-03","latest_aum_b":1.38,"latest_positions":8,"latest_turnover":1.6787,"latest_action":"defensive","amendments_in_window":1,"last_action":"defensive","last_state":[1.6787,0.1262,0.0],"top_sectors":["consumer_cyclical","defensive","tech_growth","other"]},{"key":"soros","name":"Soros Fund Management","sec_name":"SOROS FUND MANAGEMENT LLC","cik":"0001029160","style":"Tactical macro","filings":20,"transitions":18,"avg_lag_days":44.4,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-13","latest_aum_b":8.51,"latest_positions":263,"latest_turnover":0.3842,"latest_action":"risk_on","amendments_in_window":0,"last_action":"risk_on","last_state":[0.3842,0.012,0.0502],"top_sectors":["tech_growth","other","consumer_cyclical","broad_index"]},{"key":"thirdpoint","name":"Third Point","sec_name":"Third Point LLC","cik":"0001040273","style":"Event-driven","filings":20,"transitions":18,"avg_lag_days":45.3,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":4.59,"latest_positions":39,"latest_turnover":0.5262,"latest_action":"risk_on","amendments_in_window":0,"last_action":"risk_on","last_state":[0.5262,0.0518,0.0062],"top_sectors":["tech_growth","other","defensive","industrials"]},{"key":"tiger","name":"Tiger Global Management","sec_name":"TIGER GLOBAL MANAGEMENT LLC","cik":"0001167483","style":"High-beta tech","filings":20,"transitions":18,"avg_lag_days":45.3,"latest_report_date":"2026-09-30","latest_filing_date":"2026-11-16","latest_aum_b":20.17,"latest_positions":45,"latest_turnover":0.1307,"latest_action":"trim_derisk","amendments_in_window":0,"last_action":"trim_derisk","last_state":[0.1307,0.0565,0.0],"top_sectors":["tech_growth","consumer_cyclical","defensive","financials"]}],"scenarios":{"current":{"title":"Latest FRED Macro","macro":{"fed_chg":0.25,"unrate_chg":-0.1,"gs10_chg":0.29,"cpi_yoy":3.7325,"sp500_qoq":-4.2275,"oil_qoq":-9.637,"vix_avg":20.0365,"fed_level":3.88,"unrate_level":4.0,"gs10_level":4.97}},"rate_hike":{"title":"Rate Hike + High VIX","macro":{"fed_chg":0.75,"unrate_chg":0.1,"gs10_chg":0.65,"cpi_yoy":4.8,"sp500_qoq":-8.5,"oil_qoq":6.0,"vix_avg":29.0}},"soft_landing":{"title":"Rate Cuts / Soft Landing","macro":{"fed_chg":-0.5,"unrate_chg":0.0,"gs10_chg":-0.4,"cpi_yoy":2.3,"sp500_qoq":7.5,"oil_qoq":-3.0,"vix_avg":14.0}},"oil_shock":{"title":"Oil / Inflation Shock","macro":{"fed_chg":0.25,"unrate_chg":0.2,"gs10_chg":0.45,"cpi_yoy":6.2,"sp500_qoq":-5.0,"oil_qoq":24.0,"vix_avg":25.0}},"recession":{"title":"Recession / Unemployment Spike","macro":{"fed_chg":-0.75,"unrate_chg":0.9,"gs10_chg":-0.55,"cpi_yoy":2.0,"sp500_qoq":-12.0,"oil_qoq":-15.0,"vix_avg":34.0}}},"modes":{"report":{"quarter":{"asof":"report","funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"actions":["risk_on","defensive","commodity_hedge","trim_derisk","hold_steady"],"macro_names":["fed_chg","unrate_chg","gs10_chg","cpi_yoy","sp500_qoq","oil_qoq","vix_avg"],"n_train":138,"n_test":78,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.361,"acc":0.2949},"macro_only":{"ll":1.5585,"acc":0.3077},"fund_only":{"ll":1.1951,"acc":0.4615},"full":{"ll":1.3479,"acc":0.4231}},"W_full":[[0.9817,-0.0202,-2.0012,0.7599,0.2798],[-0.0833,0.2607,-0.0875,-0.2196,0.1297],[-0.0308,-0.0246,0.1414,0.1811,-0.2671],[-0.5225,-0.2867,-0.0602,-0.0348,0.9041],[-0.0768,-0.0168,0.1389,0.1646,-0.2098],[-0.425,-0.1076,-0.0191,-0.2421,0.7938],[0.4478,-0.1631,-0.0836,-0.007,-0.1941],[0.1168,0.2392,-0.087,0.0822,-0.3513],[0.0273,-0.3509,-0.0721,0.1892,0.2065],[-0.157,0.3401,0.3742,-0.0924,-0.4649],[0.106,0.2851,-0.08,-0.3399,0.0287],[0.3376,-0.1829,-0.0841,0.1149,-0.1855],[0.2592,0.0085,-0.0812,0.2034,-0.3899],[0.3079,-0.1376,0.2508,-0.4868,0.0656],[-0.1733,-0.0258,-0.0471,0.2382,0.008],[-0.022,-0.113,0.169,0.1631,-0.1971],[-0.6295,0.2062,-0.1184,0.5321,0.0095],[-0.1689,-0.116,0.2117,0.2218,-0.1486],[-0.2137,0.1012,0.2682,0.0398,-0.1954],[0.0776,-0.1264,-0.0266,-0.0533,0.1287],[-0.1165,0.0768,0.1089,-0.019,-0.0502],[0.1016,0.1264,-0.1079,0.059,-0.1792],[-0.2573,0.1577,-0.0385,0.0891,0.049],[-0.0641,-0.0255,0.1594,0.2452,-0.315],[0.3357,-0.3345,-0.1222,-0.3747,0.4958],[0.0543,0.4964,0.1948,-0.0449,-0.7006],[0.1171,0.0796,-0.0546,-0.2548,0.1127],[-0.091,-0.0781,-0.2041,-0.1738,0.547]],"macro_mean":[0.2017,-0.0079,0.1631,4.3832,3.0148,1.6912,19.2622],"macro_std":[0.5785,0.1848,0.4142,2.1272,8.3417,24.2061,4.116],"state_mean":[0.3227,0.0821,0.0645],"state_std":[0.7283,0.0908,0.1548]},"position":{"n_train":6715,"n_test":4557,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.5981,"acc":0.2537},"macro_only":{"ll":1.6752,"acc":0.2203},"fund_only":{"ll":1.4943,"acc":0.3254},"full":{"ll":1.5626,"acc":0.3052}},"W_full":[[-0.1907,-0.0091,0.474,-0.007,-0.2671],[-0.0362,-0.3011,0.0778,0.194,0.0655],[0.0041,-0.1597,0.1639,-0.076,0.0676],[-0.6693,-0.2853,1.4782,-0.0808,-0.4428],[-0.6292,0.5557,-0.1131,0.6138,-0.4273],[-1.3023,1.1158,0.6594,1.0188,-1.4917],[-0.0585,-0.0353,0.0006,0.1368,-0.0436],[0.6302,-0.2907,-0.7263,-0.2212,0.608],[0.2088,-0.2046,0.8829,-0.5017,-0.3855],[1.4324,-0.1178,-2.0404,-0.751,1.4767],[0.4409,0.0045,-0.7088,-0.0844,0.3477],[0.3786,-0.2332,-0.1431,-0.4172,0.4149],[-0.3955,-0.0486,0.488,0.1582,-0.2021],[0.1101,0.1167,-0.216,0.0256,-0.0363],[-0.1015,-0.0596,0.2396,0.1164,-0.1949],[-0.1724,0.0902,-0.0289,0.119,-0.0079],[0.2753,0.1048,-0.4784,-0.0779,0.1762],[-0.2768,0.0921,0.4746,-0.1445,-0.1454],[0.16,-0.192,0.0246,-0.1412,0.1485],[-0.0047,-0.0283,0.0963,0.1018,-0.1651],[-0.0198,0.0896,-0.0553,0.1024,-0.1169],[-0.117,0.1388,-0.0548,0.0697,-0.0367],[0.0557,-0.0276,-0.0271,0.059,-0.06],[0.0953,-0.3248,0.0447,-0.2413,0.4261],[-5.6353,-0.2827,3.2587,3.2648,-0.6056],[0.0083,-0.0014,0.09,-0.0189,-0.078],[0.0322,-0.1019,-0.0839,0.1306,0.0231],[0.026,-0.0721,-0.0278,0.0561,0.0178],[-0.0445,-0.0426,-0.0131,0.1193,-0.0191],[-0.0352,-0.0298,-0.002,0.0129,0.0541],[-0.0062,-0.0184,0.0256,0.0046,-0.0056],[0.0121,0.0023,-0.0468,-0.0321,0.0644]],"macro_mean":[0.1735,0.0084,0.1558,4.243,3.1518,1.9286,19.1743],"macro_std":[0.5737,0.1501,0.4065,2.0841,8.3221,25.6164,4.0376],"funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"sectors":["tech_growth","defensive","energy_commodity","gold_metals","cash_treasury","broad_index","financials","industrials","consumer_cyclical","real_estate","other"],"actions":["New","Add","Hold","Trim","Exit"]},"pca":{"funds":[{"key":"appaloosa","transitions":18,"avg_turnover":0.238,"avg_hhi":0.068,"avg_put_ratio":0.022,"action_shares":{"risk_on":0.333,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.222,"hold_steady":0.222},"pca_x":-0.009,"pca_y":0.095},{"key":"baupost","transitions":18,"avg_turnover":0.174,"avg_hhi":0.077,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.333,"defensive":0.111,"commodity_hedge":0.056,"trim_derisk":0.444,"hold_steady":0.056},"pca_x":1.016,"pca_y":-0.428},{"key":"berkshire","transitions":18,"avg_turnover":0.031,"avg_hhi":0.18,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.111,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.167,"hold_steady":0.722},"pca_x":-1.651,"pca_y":1.444},{"key":"bridgewater","transitions":18,"avg_turnover":0.194,"avg_hhi":0.021,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.278,"defensive":0.111,"commodity_hedge":0.056,"trim_derisk":0.5,"hold_steady":0.056},"pca_x":1.141,"pca_y":-0.158},{"key":"citadel","transitions":18,"avg_turnover":0.165,"avg_hhi":0.014,"avg_put_ratio":0.397,"action_shares":{"risk_on":0.0,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.0,"hold_steady":1.0},"pca_x":-4.357,"pca_y":2.354},{"key":"coatue","transitions":18,"avg_turnover":0.204,"avg_hhi":0.045,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.556,"defensive":0.056,"commodity_hedge":0.0,"trim_derisk":0.333,"hold_steady":0.056},"pca_x":1.567,"pca_y":0.579},{"key":"duquesne","transitions":18,"avg_turnover":0.348,"avg_hhi":0.058,"avg_put_ratio":0.003,"action_shares":{"risk_on":0.389,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.389,"hold_steady":0.0},"pca_x":1.144,"pca_y":-0.325},{"key":"pershing","transitions":18,"avg_turnover":0.093,"avg_hhi":0.146,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.389,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.333,"hold_steady":0.278},"pca_x":0.548,"pca_y":0.81},{"key":"scion","transitions":18,"avg_turnover":1.594,"avg_hhi":0.223,"avg_put_ratio":0.223,"action_shares":{"risk_on":0.278,"defensive":0.444,"commodity_hedge":0.111,"trim_derisk":0.167,"hold_steady":0.0},"pca_x":-2.152,"pca_y":-5.223},{"key":"soros","transitions":18,"avg_turnover":0.331,"avg_hhi":0.02,"avg_put_ratio":0.123,"action_shares":{"risk_on":0.389,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.167,"hold_steady":0.222},"pca_x":-0.376,"pca_y":0.148},{"key":"thirdpoint","transitions":18,"avg_turnover":0.292,"avg_hhi":0.062,"avg_put_ratio":0.006,"action_shares":{"risk_on":0.5,"defensive":0.056,"commodity_hedge":0.0,"trim_derisk":0.389,"hold_steady":0.056},"pca_x":1.486,"pca_y":0.394},{"key":"tiger","transitions":18,"avg_turnover":0.137,"avg_hhi":0.068,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.444,"defensive":0.111,"commodity_hedge":0.0,"trim_derisk":0.444,"hold_steady":0.0},"pca_x":1.642,"pca_y":0.31}],"var_explained":[0.394,0.38]},"latest_macro":{"fed_chg":0.25,"unrate_chg":-0.1,"gs10_chg":0.29,"cpi_yoy":3.7325,"sp500_qoq":-4.2275,"oil_qoq":-9.637,"vix_avg":20.0365,"fed_level":3.88,"unrate_level":4.0,"gs10_level":4.97},"latest_macro_date":"2026-12-24","n_quarters":216,"n_positions":11272,"avg_lag_days":44.9,"fred_series":["CPIAUCSL","DCOILWTICO","FEDFUNDS","GS10","PCU2122212122210","SP500","UNRATE","VIXCLS"],"recent":{"appaloosa":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.3632,"net_eq_flow":0.0915,"hhi":0.1288,"put_ratio":0.3359},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"hold_steady","turnover":0.2316,"net_eq_flow":0.0062,"hhi":0.0592,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.1735,"net_eq_flow":-0.0762,"hhi":0.0534,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2596,"net_eq_flow":-0.1041,"hhi":0.0472,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"defensive","turnover":0.228,"net_eq_flow":-0.0246,"hhi":0.0699,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.1865,"net_eq_flow":0.063,"hhi":0.0829,"put_ratio":0.0329}],"baupost":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-03-31","lag_days":44,"action":"risk_on","turnover":0.1522,"net_eq_flow":0.1192,"hhi":0.0746,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"risk_on","turnover":0.2334,"net_eq_flow":0.1151,"hhi":0.0706,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"risk_on","turnover":0.1719,"net_eq_flow":0.0672,"hhi":0.0695,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-14","cutoff_date":"2025-12-31","lag_days":44,"action":"hold_steady","turnover":0.2275,"net_eq_flow":-0.0,"hhi":0.0641,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-13","cutoff_date":"2026-03-31","lag_days":44,"action":"trim_derisk","turnover":0.1489,"net_eq_flow":-0.053,"hhi":0.0684,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-06-30","lag_days":44,"action":"trim_derisk","turnover":0.1119,"net_eq_flow":-0.0617,"hhi":0.0744,"put_ratio":0.0}],"berkshire":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"hold_steady","turnover":0.0216,"net_eq_flow":-0.0121,"hhi":0.127,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.0347,"net_eq_flow":-0.0239,"hhi":0.1217,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"hold_steady","turnover":0.0251,"net_eq_flow":-0.0187,"hhi":0.1215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"risk_on","turnover":0.0685,"net_eq_flow":-0.0193,"hhi":0.1267,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.0363,"net_eq_flow":0.0443,"hhi":0.1185,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"hold_steady","turnover":0.0093,"net_eq_flow":-0.0016,"hhi":0.1168,"put_ratio":0.0}],"bridgewater":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-03-31","lag_days":44,"action":"risk_on","turnover":0.2374,"net_eq_flow":0.0482,"hhi":0.019,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"trim_derisk","turnover":0.266,"net_eq_flow":-0.1078,"hhi":0.0192,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"risk_on","turnover":0.1749,"net_eq_flow":0.0386,"hhi":0.0215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2426,"net_eq_flow":-0.1166,"hhi":0.0284,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"commodity_hedge","turnover":0.2329,"net_eq_flow":-0.0525,"hhi":0.03,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.2508,"net_eq_flow":-0.0806,"hhi":0.0396,"put_ratio":0.0}],"citadel":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"hold_steady","turnover":0.1063,"net_eq_flow":0.0014,"hhi":0.0162,"put_ratio":0.3873},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.1082,"net_eq_flow":-0.0136,"hhi":0.0106,"put_ratio":0.38},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"hold_steady","turnover":0.1703,"net_eq_flow":0.0292,"hhi":0.0087,"put_ratio":0.3913},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"hold_steady","turnover":0.1031,"net_eq_flow":-0.0075,"hhi":0.0073,"put_ratio":0.3677},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"hold_steady","turnover":0.1724,"net_eq_flow":0.0082,"hhi":0.0072,"put_ratio":0.3597},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"hold_steady","turnover":0.1016,"net_eq_flow":0.0009,"hhi":0.008,"put_ratio":0.3832}],"coatue":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.1629,"net_eq_flow":0.1526,"hhi":0.0439,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.1325,"net_eq_flow":0.0324,"hhi":0.0418,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.1161,"net_eq_flow":-0.0402,"hhi":0.0371,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2029,"net_eq_flow":-0.2547,"hhi":0.0409,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.2361,"net_eq_flow":0.3103,"hhi":0.0511,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.1664,"net_eq_flow":0.1777,"hhi":0.0486,"put_ratio":0.0}],"duquesne":[{"report_date":"2025-06-30","filing_date":"2025-08-15","cutoff_date":"2025-03-31","lag_days":46,"action":"risk_on","turnover":0.3653,"net_eq_flow":0.1346,"hhi":0.0546,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"trim_derisk","turnover":0.3432,"net_eq_flow":-0.0468,"hhi":0.0403,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.4372,"net_eq_flow":-0.0114,"hhi":0.0449,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.3544,"net_eq_flow":-0.2634,"hhi":0.0422,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.3843,"net_eq_flow":0.2345,"hhi":0.0549,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.321,"net_eq_flow":-0.128,"hhi":0.0447,"put_ratio":0.0}],"pershing":[{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-09-30","lag_days":45,"action":"hold_steady","turnover":0.0446,"net_eq_flow":-0.0177,"hhi":0.1155,"put_ratio":0.0},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2024-12-31","lag_days":45,"action":"risk_on","turnover":0.2015,"net_eq_flow":0.016,"hhi":0.1137,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.1037,"net_eq_flow":0.0333,"hhi":0.1262,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.004,"net_eq_flow":-0.0079,"hhi":0.1291,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.2014,"net_eq_flow":0.1426,"hhi":0.1307,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.1787,"net_eq_flow":-0.033,"hhi":0.1299,"put_ratio":0.0}],"scion":[{"report_date":"2024-06-30","filing_date":"2024-08-14","cutoff_date":"2024-03-31","lag_days":45,"action":"trim_derisk","turnover":0.5081,"net_eq_flow":-0.4676,"hhi":0.0691,"put_ratio":0.0},{"report_date":"2024-09-30","filing_date":"2024-11-14","cutoff_date":"2024-06-30","lag_days":45,"action":"risk_on","turnover":0.7201,"net_eq_flow":0.1858,"hhi":0.1328,"put_ratio":0.0},{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-09-30","lag_days":45,"action":"defensive","turnover":0.4392,"net_eq_flow":0.0217,"hhi":0.1256,"put_ratio":0.3599},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2024-12-31","lag_days":45,"action":"defensive","turnover":1.7012,"net_eq_flow":-0.8063,"hhi":0.1043,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":1.8962,"net_eq_flow":0.205,"hhi":0.2889,"put_ratio":0.9337},{"report_date":"2025-09-30","filing_date":"2025-11-03","cutoff_date":"2025-06-30","lag_days":34,"action":"defensive","turnover":1.6787,"net_eq_flow":0.0309,"hhi":0.1262,"put_ratio":0.0}],"soros":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"trim_derisk","turnover":0.3818,"net_eq_flow":-0.0756,"hhi":0.014,"put_ratio":0.0858},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.3696,"net_eq_flow":0.0619,"hhi":0.0144,"put_ratio":0.1481},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"defensive","turnover":0.3948,"net_eq_flow":0.1558,"hhi":0.0181,"put_ratio":0.0334},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"hold_steady","turnover":0.3699,"net_eq_flow":0.0119,"hhi":0.0153,"put_ratio":0.1063},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.3082,"net_eq_flow":0.014,"hhi":0.0189,"put_ratio":0.1857},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-06-30","lag_days":44,"action":"risk_on","turnover":0.3842,"net_eq_flow":-0.0614,"hhi":0.012,"put_ratio":0.0502}],"thirdpoint":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.2078,"net_eq_flow":0.0914,"hhi":0.0448,"put_ratio":0.0282},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.2677,"net_eq_flow":0.0451,"hhi":0.0402,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.2636,"net_eq_flow":-0.1153,"hhi":0.0411,"put_ratio":0.0648},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.3918,"net_eq_flow":-0.702,"hhi":0.0427,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.6576,"net_eq_flow":1.0099,"hhi":0.0874,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.5262,"net_eq_flow":0.068,"hhi":0.0518,"put_ratio":0.0062}],"tiger":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.0819,"net_eq_flow":0.0421,"hhi":0.0593,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"trim_derisk","turnover":0.0945,"net_eq_flow":-0.1424,"hhi":0.0626,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.0594,"net_eq_flow":-0.0477,"hhi":0.0527,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.1428,"net_eq_flow":-0.1242,"hhi":0.0522,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"trim_derisk","turnover":0.1628,"net_eq_flow":-0.1359,"hhi":0.0624,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.1307,"net_eq_flow":-0.1586,"hhi":0.0565,"put_ratio":0.0}]}},"filing_overlap":{"quarter":{"asof":"filing_overlap","funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"actions":["risk_on","defensive","commodity_hedge","trim_derisk","hold_steady"],"macro_names":["fed_chg","unrate_chg","gs10_chg","cpi_yoy","sp500_qoq","oil_qoq","vix_avg"],"n_train":138,"n_test":78,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.361,"acc":0.2949},"macro_only":{"ll":1.4208,"acc":0.2692},"fund_only":{"ll":1.1951,"acc":0.4615},"full":{"ll":1.2161,"acc":0.4615}},"W_full":[[1.0191,0.0383,-2.1928,0.8237,0.3117],[-0.1077,0.2554,-0.0926,-0.2121,0.157],[-0.0388,-0.0363,0.1441,0.1955,-0.2645],[-0.5729,-0.2952,-0.0698,0.0195,0.9184],[-0.0624,-0.0136,0.1396,0.1453,-0.2089],[-0.4138,-0.1093,-0.0222,-0.2445,0.7898],[0.4584,-0.1606,-0.0851,-0.0029,-0.2097],[0.1084,0.2457,-0.0904,0.0913,-0.355],[0.0407,-0.3587,-0.0646,0.1529,0.2296],[-0.1256,0.3639,0.3853,-0.1395,-0.4841],[0.1214,0.2872,-0.0766,-0.3467,0.0147],[0.337,-0.1818,-0.0871,0.1282,-0.1963],[0.2549,0.0039,-0.081,0.2126,-0.3905],[0.1928,-0.2939,0.3047,-0.2961,0.0926],[-0.0062,0.0414,0.1225,-0.0658,-0.0919],[-0.2036,0.2289,-0.2914,-0.0771,0.3432],[-0.5261,0.2476,0.0281,0.3842,-0.1338],[-0.1495,0.0387,0.2904,-0.3101,0.1305],[-0.0473,-0.0913,0.3901,-0.0065,-0.2449],[0.2848,0.0275,-0.1583,-0.2973,0.1433],[-0.1293,0.0425,0.1409,0.0017,-0.0558],[0.1286,0.0968,-0.0982,0.0599,-0.1872],[-0.281,0.1614,-0.0192,0.1168,0.022],[-0.0689,0.0316,0.1125,0.233,-0.3082],[0.35,-0.3316,-0.1363,-0.4117,0.5296],[0.1148,0.4166,0.2124,-0.0726,-0.6713],[0.1603,0.1195,-0.0268,-0.3414,0.0885],[-0.141,-0.0461,-0.1883,-0.163,0.5385]],"macro_mean":[0.2004,-0.0009,0.1602,4.2771,3.2505,1.0189,19.1209],"macro_std":[0.5677,0.1912,0.4981,2.1058,5.7461,18.8461,4.2889],"state_mean":[0.3227,0.0821,0.0645],"state_std":[0.7284,0.0908,0.1548]},"position":{"n_train":6715,"n_test":4557,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.5981,"acc":0.2537},"macro_only":{"ll":1.6331,"acc":0.2374},"fund_only":{"ll":1.4943,"acc":0.3254},"full":{"ll":1.4966,"acc":0.311}},"W_full":[[-0.1964,-0.0006,0.4829,-0.0105,-0.2754],[-0.0387,-0.306,0.0733,0.1999,0.0715],[0.0196,-0.1781,0.1386,-0.0623,0.0821],[-0.6699,-0.289,1.4736,-0.0716,-0.443],[-0.6214,0.5414,-0.1308,0.6249,-0.4141],[-1.3025,1.111,0.6514,1.0271,-1.487],[-0.047,-0.0461,-0.0156,0.1471,-0.0384],[0.6403,-0.3094,-0.7529,-0.2071,0.629],[0.1882,-0.173,0.9415,-0.5332,-0.4235],[1.3931,-0.0388,-1.954,-0.8235,1.4232],[0.4527,-0.0145,-0.7369,-0.0687,0.3674],[0.3824,-0.2426,-0.1556,-0.4074,0.4232],[-0.3938,-0.0552,0.4834,0.1662,-0.2006],[0.1079,0.1172,-0.2172,0.0268,-0.0347],[-0.1014,-0.0592,0.2382,0.118,-0.1957],[-0.1714,0.0925,-0.0261,0.1183,-0.0133],[0.2688,0.1061,-0.4676,-0.0832,0.1759],[-0.2764,0.0948,0.4753,-0.144,-0.1497],[0.1585,-0.1933,0.0241,-0.1379,0.1486],[-0.0053,-0.0348,0.0941,0.1059,-0.1599],[-0.0254,0.0971,-0.0496,0.0984,-0.1205],[-0.1116,0.129,-0.0592,0.0722,-0.0304],[0.0632,-0.0327,-0.0458,0.0701,-0.0548],[0.0962,-0.317,0.0498,-0.2532,0.4241],[-5.6447,-0.2497,3.2821,3.2398,-0.6275],[0.0656,-0.1325,0.0058,0.0474,0.0137],[-0.062,0.0752,0.1306,-0.0398,-0.104],[-0.1,0.0582,0.1253,-0.0297,-0.0538],[-0.0934,0.0621,0.0761,0.041,-0.0858],[-0.1235,0.1434,0.1827,-0.1029,-0.0997],[0.0584,-0.0524,-0.0456,0.0014,0.0383],[-0.0473,0.1706,0.0975,-0.1355,-0.0854]],"macro_mean":[0.173,0.018,0.1499,4.1398,3.3923,1.3686,19.0267],"macro_std":[0.5595,0.1533,0.4928,2.0569,5.5988,20.1545,4.2262],"funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"sectors":["tech_growth","defensive","energy_commodity","gold_metals","cash_treasury","broad_index","financials","industrials","consumer_cyclical","real_estate","other"],"actions":["New","Add","Hold","Trim","Exit"]},"pca":{"funds":[{"key":"appaloosa","transitions":18,"avg_turnover":0.238,"avg_hhi":0.068,"avg_put_ratio":0.022,"action_shares":{"risk_on":0.333,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.222,"hold_steady":0.222},"pca_x":-0.009,"pca_y":0.095},{"key":"baupost","transitions":18,"avg_turnover":0.174,"avg_hhi":0.077,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.333,"defensive":0.111,"commodity_hedge":0.056,"trim_derisk":0.444,"hold_steady":0.056},"pca_x":1.016,"pca_y":-0.428},{"key":"berkshire","transitions":18,"avg_turnover":0.031,"avg_hhi":0.18,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.111,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.167,"hold_steady":0.722},"pca_x":-1.651,"pca_y":1.444},{"key":"bridgewater","transitions":18,"avg_turnover":0.194,"avg_hhi":0.021,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.278,"defensive":0.111,"commodity_hedge":0.056,"trim_derisk":0.5,"hold_steady":0.056},"pca_x":1.141,"pca_y":-0.158},{"key":"citadel","transitions":18,"avg_turnover":0.165,"avg_hhi":0.014,"avg_put_ratio":0.397,"action_shares":{"risk_on":0.0,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.0,"hold_steady":1.0},"pca_x":-4.357,"pca_y":2.354},{"key":"coatue","transitions":18,"avg_turnover":0.204,"avg_hhi":0.045,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.556,"defensive":0.056,"commodity_hedge":0.0,"trim_derisk":0.333,"hold_steady":0.056},"pca_x":1.567,"pca_y":0.579},{"key":"duquesne","transitions":18,"avg_turnover":0.348,"avg_hhi":0.058,"avg_put_ratio":0.003,"action_shares":{"risk_on":0.389,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.389,"hold_steady":0.0},"pca_x":1.144,"pca_y":-0.325},{"key":"pershing","transitions":18,"avg_turnover":0.093,"avg_hhi":0.146,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.389,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.333,"hold_steady":0.278},"pca_x":0.548,"pca_y":0.81},{"key":"scion","transitions":18,"avg_turnover":1.594,"avg_hhi":0.223,"avg_put_ratio":0.223,"action_shares":{"risk_on":0.278,"defensive":0.444,"commodity_hedge":0.111,"trim_derisk":0.167,"hold_steady":0.0},"pca_x":-2.152,"pca_y":-5.223},{"key":"soros","transitions":18,"avg_turnover":0.331,"avg_hhi":0.02,"avg_put_ratio":0.123,"action_shares":{"risk_on":0.389,"defensive":0.222,"commodity_hedge":0.0,"trim_derisk":0.167,"hold_steady":0.222},"pca_x":-0.376,"pca_y":0.148},{"key":"thirdpoint","transitions":18,"avg_turnover":0.292,"avg_hhi":0.062,"avg_put_ratio":0.006,"action_shares":{"risk_on":0.5,"defensive":0.056,"commodity_hedge":0.0,"trim_derisk":0.389,"hold_steady":0.056},"pca_x":1.486,"pca_y":0.394},{"key":"tiger","transitions":18,"avg_turnover":0.137,"avg_hhi":0.068,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.444,"defensive":0.111,"commodity_hedge":0.0,"trim_derisk":0.444,"hold_steady":0.0},"pca_x":1.642,"pca_y":0.31}],"var_explained":[0.394,0.38]},"latest_macro":{"fed_chg":0.25,"unrate_chg":-0.1,"gs10_chg":0.29,"cpi_yoy":3.7325,"sp500_qoq":-4.2275,"oil_qoq":-9.637,"vix_avg":20.0365,"fed_level":3.88,"unrate_level":4.0,"gs10_level":4.97},"latest_macro_date":"2026-12-24","n_quarters":216,"n_positions":11272,"avg_lag_days":44.9,"fred_series":["CPIAUCSL","DCOILWTICO","FEDFUNDS","GS10","PCU2122212122210","SP500","UNRATE","VIXCLS"],"recent":{"appaloosa":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":0.3632,"net_eq_flow":0.0915,"hhi":0.1288,"put_ratio":0.3359},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-08-14","lag_days":44,"action":"hold_steady","turnover":0.2316,"net_eq_flow":0.0062,"hhi":0.0592,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-13","lag_days":48,"action":"risk_on","turnover":0.1735,"net_eq_flow":-0.0762,"hhi":0.0534,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.2596,"net_eq_flow":-0.1041,"hhi":0.0472,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"defensive","turnover":0.228,"net_eq_flow":-0.0246,"hhi":0.0699,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"risk_on","turnover":0.1865,"net_eq_flow":0.063,"hhi":0.0829,"put_ratio":0.0329}],"baupost":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-05-14","lag_days":44,"action":"risk_on","turnover":0.1522,"net_eq_flow":0.1192,"hhi":0.0746,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-08-13","lag_days":44,"action":"risk_on","turnover":0.2334,"net_eq_flow":0.1151,"hhi":0.0706,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-11-13","lag_days":44,"action":"risk_on","turnover":0.1719,"net_eq_flow":0.0672,"hhi":0.0695,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-14","cutoff_date":"2026-02-13","lag_days":44,"action":"hold_steady","turnover":0.2275,"net_eq_flow":-0.0,"hhi":0.0641,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-13","cutoff_date":"2026-05-14","lag_days":44,"action":"trim_derisk","turnover":0.1489,"net_eq_flow":-0.053,"hhi":0.0684,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-08-13","lag_days":44,"action":"trim_derisk","turnover":0.1119,"net_eq_flow":-0.0617,"hhi":0.0744,"put_ratio":0.0}],"berkshire":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"hold_steady","turnover":0.0216,"net_eq_flow":-0.0121,"hhi":0.127,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"hold_steady","turnover":0.0347,"net_eq_flow":-0.0239,"hhi":0.1217,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"hold_steady","turnover":0.0251,"net_eq_flow":-0.0187,"hhi":0.1215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"risk_on","turnover":0.0685,"net_eq_flow":-0.0193,"hhi":0.1267,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"risk_on","turnover":0.0363,"net_eq_flow":0.0443,"hhi":0.1185,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"hold_steady","turnover":0.0093,"net_eq_flow":-0.0016,"hhi":0.1168,"put_ratio":0.0}],"bridgewater":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-05-14","lag_days":44,"action":"risk_on","turnover":0.2374,"net_eq_flow":0.0482,"hhi":0.019,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-08-13","lag_days":44,"action":"trim_derisk","turnover":0.266,"net_eq_flow":-0.1078,"hhi":0.0192,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-11-13","lag_days":44,"action":"risk_on","turnover":0.1749,"net_eq_flow":0.0386,"hhi":0.0215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-13","lag_days":45,"action":"trim_derisk","turnover":0.2426,"net_eq_flow":-0.1166,"hhi":0.0284,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"commodity_hedge","turnover":0.2329,"net_eq_flow":-0.0525,"hhi":0.03,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"trim_derisk","turnover":0.2508,"net_eq_flow":-0.0806,"hhi":0.0396,"put_ratio":0.0}],"citadel":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"hold_steady","turnover":0.1063,"net_eq_flow":0.0014,"hhi":0.0162,"put_ratio":0.3873},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"hold_steady","turnover":0.1082,"net_eq_flow":-0.0136,"hhi":0.0106,"put_ratio":0.38},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"hold_steady","turnover":0.1703,"net_eq_flow":0.0292,"hhi":0.0087,"put_ratio":0.3913},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"hold_steady","turnover":0.1031,"net_eq_flow":-0.0075,"hhi":0.0073,"put_ratio":0.3677},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"hold_steady","turnover":0.1724,"net_eq_flow":0.0082,"hhi":0.0072,"put_ratio":0.3597},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"hold_steady","turnover":0.1016,"net_eq_flow":0.0009,"hhi":0.008,"put_ratio":0.3832}],"coatue":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":0.1629,"net_eq_flow":0.1526,"hhi":0.0439,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"risk_on","turnover":0.1325,"net_eq_flow":0.0324,"hhi":0.0418,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"trim_derisk","turnover":0.1161,"net_eq_flow":-0.0402,"hhi":0.0371,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.2029,"net_eq_flow":-0.2547,"hhi":0.0409,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"risk_on","turnover":0.2361,"net_eq_flow":0.3103,"hhi":0.0511,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"risk_on","turnover":0.1664,"net_eq_flow":0.1777,"hhi":0.0486,"put_ratio":0.0}],"duquesne":[{"report_date":"2025-06-30","filing_date":"2025-08-15","cutoff_date":"2025-05-15","lag_days":46,"action":"risk_on","turnover":0.3653,"net_eq_flow":0.1346,"hhi":0.0546,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-15","lag_days":45,"action":"trim_derisk","turnover":0.3432,"net_eq_flow":-0.0468,"hhi":0.0403,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"risk_on","turnover":0.4372,"net_eq_flow":-0.0114,"hhi":0.0449,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.3544,"net_eq_flow":-0.2634,"hhi":0.0422,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"risk_on","turnover":0.3843,"net_eq_flow":0.2345,"hhi":0.0549,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"trim_derisk","turnover":0.321,"net_eq_flow":-0.128,"hhi":0.0447,"put_ratio":0.0}],"pershing":[{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-11-14","lag_days":45,"action":"hold_steady","turnover":0.0446,"net_eq_flow":-0.0177,"hhi":0.1155,"put_ratio":0.0},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2025-02-14","lag_days":45,"action":"risk_on","turnover":0.2015,"net_eq_flow":0.016,"hhi":0.1137,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":0.1037,"net_eq_flow":0.0333,"hhi":0.1262,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"hold_steady","turnover":0.004,"net_eq_flow":-0.0079,"hhi":0.1291,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"risk_on","turnover":0.2014,"net_eq_flow":0.1426,"hhi":0.1307,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.1787,"net_eq_flow":-0.033,"hhi":0.1299,"put_ratio":0.0}],"scion":[{"report_date":"2024-06-30","filing_date":"2024-08-14","cutoff_date":"2024-05-15","lag_days":45,"action":"trim_derisk","turnover":0.5081,"net_eq_flow":-0.4676,"hhi":0.0691,"put_ratio":0.0},{"report_date":"2024-09-30","filing_date":"2024-11-14","cutoff_date":"2024-08-14","lag_days":45,"action":"risk_on","turnover":0.7201,"net_eq_flow":0.1858,"hhi":0.1328,"put_ratio":0.0},{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-11-14","lag_days":45,"action":"defensive","turnover":0.4392,"net_eq_flow":0.0217,"hhi":0.1256,"put_ratio":0.3599},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2025-02-14","lag_days":45,"action":"defensive","turnover":1.7012,"net_eq_flow":-0.8063,"hhi":0.1043,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":1.8962,"net_eq_flow":0.205,"hhi":0.2889,"put_ratio":0.9337},{"report_date":"2025-09-30","filing_date":"2025-11-03","cutoff_date":"2025-08-14","lag_days":34,"action":"defensive","turnover":1.6787,"net_eq_flow":0.0309,"hhi":0.1262,"put_ratio":0.0}],"soros":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"trim_derisk","turnover":0.3818,"net_eq_flow":-0.0756,"hhi":0.014,"put_ratio":0.0858},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"risk_on","turnover":0.3696,"net_eq_flow":0.0619,"hhi":0.0144,"put_ratio":0.1481},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-11-14","lag_days":44,"action":"defensive","turnover":0.3948,"net_eq_flow":0.1558,"hhi":0.0181,"put_ratio":0.0334},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-13","lag_days":45,"action":"hold_steady","turnover":0.3699,"net_eq_flow":0.0119,"hhi":0.0153,"put_ratio":0.1063},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"risk_on","turnover":0.3082,"net_eq_flow":0.014,"hhi":0.0189,"put_ratio":0.1857},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-08-14","lag_days":44,"action":"risk_on","turnover":0.3842,"net_eq_flow":-0.0614,"hhi":0.012,"put_ratio":0.0502}],"thirdpoint":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":0.2078,"net_eq_flow":0.0914,"hhi":0.0448,"put_ratio":0.0282},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"risk_on","turnover":0.2677,"net_eq_flow":0.0451,"hhi":0.0402,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"trim_derisk","turnover":0.2636,"net_eq_flow":-0.1153,"hhi":0.0411,"put_ratio":0.0648},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.3918,"net_eq_flow":-0.702,"hhi":0.0427,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"risk_on","turnover":0.6576,"net_eq_flow":1.0099,"hhi":0.0874,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"risk_on","turnover":0.5262,"net_eq_flow":0.068,"hhi":0.0518,"put_ratio":0.0062}],"tiger":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-05-15","lag_days":45,"action":"risk_on","turnover":0.0819,"net_eq_flow":0.0421,"hhi":0.0593,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-08-14","lag_days":45,"action":"trim_derisk","turnover":0.0945,"net_eq_flow":-0.1424,"hhi":0.0626,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-11-14","lag_days":48,"action":"trim_derisk","turnover":0.0594,"net_eq_flow":-0.0477,"hhi":0.0527,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2026-02-17","lag_days":45,"action":"trim_derisk","turnover":0.1428,"net_eq_flow":-0.1242,"hhi":0.0522,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-05-15","lag_days":45,"action":"trim_derisk","turnover":0.1628,"net_eq_flow":-0.1359,"hhi":0.0624,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-08-14","lag_days":47,"action":"trim_derisk","turnover":0.1307,"net_eq_flow":-0.1586,"hhi":0.0565,"put_ratio":0.0}]}},"strict_live":{"quarter":{"asof":"strict_live","funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"actions":["risk_on","defensive","commodity_hedge","trim_derisk","hold_steady"],"macro_names":["fed_chg","unrate_chg","gs10_chg","cpi_yoy","sp500_qoq","oil_qoq","vix_avg"],"n_train":126,"n_test":78,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.3491,"acc":0.4103},"macro_only":{"ll":1.468,"acc":0.3333},"fund_only":{"ll":1.2047,"acc":0.4872},"full":{"ll":1.3584,"acc":0.3718}},"W_full":[[1.0357,-0.0151,-1.9666,0.7329,0.2132],[-0.0879,0.3036,-0.0718,-0.3158,0.1719],[-0.0828,-0.0031,0.1648,0.1628,-0.2418],[-0.4426,-0.2817,-0.068,-0.2072,0.9995],[-0.15,-0.2034,0.1771,0.3515,-0.1752],[-0.2221,-0.2069,-0.0269,-0.227,0.6829],[0.4004,-0.1445,-0.0553,-0.0027,-0.1979],[0.0218,0.3033,-0.0684,0.0858,-0.3425],[0.0832,-0.3126,-0.0652,0.1224,0.1722],[-0.134,0.5735,0.1993,-0.1301,-0.5088],[0.1491,0.1078,-0.0664,-0.1974,0.0069],[0.2993,-0.159,-0.0604,0.1147,-0.1946],[0.1652,0.0232,-0.0589,0.2428,-0.3723],[0.2642,-0.1389,0.204,-0.4269,0.0976],[-0.3219,-0.0055,-0.0621,0.1677,0.2219],[-0.0202,-0.1892,0.094,0.1901,-0.0747],[-0.5953,0.2802,-0.1051,0.3573,0.0629],[-0.1131,-0.1083,0.2115,0.1842,-0.1742],[-0.1754,0.0868,0.259,-0.0215,-0.1489],[0.0903,-0.1761,0.0372,-0.0676,0.1162],[-0.001,-0.4032,-0.0105,0.1235,0.2912],[0.4678,0.0112,0.1808,-0.1586,-0.5012],[-0.1292,0.2169,-0.0252,-0.1023,0.0397],[-0.0514,0.2893,-0.0068,-0.0674,-0.1636],[-0.2866,-0.1138,-0.1384,0.2045,0.3342],[-0.1204,0.1963,0.2816,0.1478,-0.5052],[0.0894,-0.1679,0.1997,-0.1397,0.0185],[-0.2902,0.038,0.0298,-0.4339,0.6564]],"macro_mean":[0.2134,0.0074,0.1543,4.2185,3.4211,0.0737,18.9671],"macro_std":[0.5931,0.1749,0.4218,2.0263,8.3663,23.862,4.0199],"state_mean":[0.3188,0.083,0.066],"state_std":[0.7403,0.0928,0.1571]},"position":{"n_train":6096,"n_test":4557,"metrics":{"uniform":{"ll":1.6094,"acc":0.2},"global":{"ll":1.5985,"acc":0.2537},"macro_only":{"ll":1.6698,"acc":0.2366},"fund_only":{"ll":1.4967,"acc":0.3195},"full":{"ll":1.5718,"acc":0.3066}},"W_full":[[-0.1717,-0.024,0.4809,-0.0286,-0.2567],[-0.0745,-0.2581,0.1227,0.1966,0.0133],[0.0243,-0.1238,0.1579,-0.1446,0.0861],[-0.6273,-0.3663,1.4448,-0.0419,-0.4092],[-0.6554,0.5555,-0.1247,0.6475,-0.4229],[-1.2914,1.0926,0.6387,1.0292,-1.4691],[-0.1165,-0.0327,0.0033,0.1346,0.0113],[0.6324,-0.2464,-0.7429,-0.2357,0.5927],[0.1462,-0.1704,0.8699,-0.4588,-0.3869],[1.4775,-0.2581,-1.9655,-0.7151,1.4611],[0.4253,0.0076,-0.7207,-0.0656,0.3535],[0.4076,-0.1835,-0.207,-0.3988,0.3818],[-0.3441,-0.0172,0.5404,0.0429,-0.2219],[0.0961,0.1164,-0.2111,0.0423,-0.0438],[-0.1287,-0.0766,0.2413,0.153,-0.1889],[-0.1607,0.0525,0.0088,0.1177,-0.0182],[0.2834,0.1519,-0.4505,-0.1727,0.1878],[-0.2501,0.0509,0.4745,-0.1726,-0.1027],[0.1947,-0.21,0.0371,-0.1344,0.1127],[-0.0444,-0.0202,0.1151,0.1148,-0.1653],[-0.0248,0.1062,-0.0726,0.1264,-0.1353],[-0.141,0.1593,-0.0597,0.0918,-0.0503],[0.0855,-0.0417,-0.0399,0.0355,-0.0394],[0.0942,-0.2895,-0.0263,-0.2116,0.4332],[-5.4421,-0.2731,3.2074,3.0194,-0.5115],[0.0613,0.0041,0.0214,0.0405,-0.1274],[-0.0009,-0.0776,-0.0619,0.1077,0.0328],[0.0299,-0.0672,-0.0367,0.063,0.0109],[-0.1286,-0.0325,0.0854,0.0314,0.0442],[-0.0486,-0.0364,0.0242,-0.0094,0.0702],[-0.0222,-0.0229,0.0517,-0.0184,0.0118],[0.0209,-0.0135,-0.039,-0.0366,0.0682]],"macro_mean":[0.1835,0.0218,0.1438,4.0514,3.6023,0.2113,18.8467],"macro_std":[0.5885,0.1418,0.4146,1.949,8.3146,25.2962,3.9059],"funds":["appaloosa","baupost","berkshire","bridgewater","citadel","coatue","duquesne","pershing","scion","soros","thirdpoint","tiger"],"sectors":["tech_growth","defensive","energy_commodity","gold_metals","cash_treasury","broad_index","financials","industrials","consumer_cyclical","real_estate","other"],"actions":["New","Add","Hold","Trim","Exit"]},"pca":{"funds":[{"key":"appaloosa","transitions":17,"avg_turnover":0.238,"avg_hhi":0.069,"avg_put_ratio":0.024,"action_shares":{"risk_on":0.353,"defensive":0.235,"commodity_hedge":0.0,"trim_derisk":0.176,"hold_steady":0.235},"pca_x":0.153,"pca_y":-0.08},{"key":"baupost","transitions":17,"avg_turnover":0.177,"avg_hhi":0.078,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.353,"defensive":0.118,"commodity_hedge":0.059,"trim_derisk":0.412,"hold_steady":0.059},"pca_x":-1.048,"pca_y":0.153},{"key":"berkshire","transitions":17,"avg_turnover":0.032,"avg_hhi":0.178,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.118,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.176,"hold_steady":0.706},"pca_x":2.034,"pca_y":0.178},{"key":"bridgewater","transitions":17,"avg_turnover":0.195,"avg_hhi":0.022,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.294,"defensive":0.059,"commodity_hedge":0.059,"trim_derisk":0.529,"hold_steady":0.059},"pca_x":-1.039,"pca_y":0.791},{"key":"citadel","transitions":17,"avg_turnover":0.147,"avg_hhi":0.014,"avg_put_ratio":0.396,"action_shares":{"risk_on":0.0,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.0,"hold_steady":1.0},"pca_x":4.985,"pca_y":-0.598},{"key":"coatue","transitions":17,"avg_turnover":0.204,"avg_hhi":0.044,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.588,"defensive":0.059,"commodity_hedge":0.0,"trim_derisk":0.294,"hold_steady":0.059},"pca_x":-0.854,"pca_y":1.326},{"key":"duquesne","transitions":17,"avg_turnover":0.353,"avg_hhi":0.057,"avg_put_ratio":0.001,"action_shares":{"risk_on":0.412,"defensive":0.235,"commodity_hedge":0.0,"trim_derisk":0.353,"hold_steady":0.0},"pca_x":-1.099,"pca_y":0.297},{"key":"pershing","transitions":17,"avg_turnover":0.098,"avg_hhi":0.144,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.412,"defensive":0.0,"commodity_hedge":0.0,"trim_derisk":0.353,"hold_steady":0.235},"pca_x":-0.189,"pca_y":0.996},{"key":"scion","transitions":17,"avg_turnover":1.667,"avg_hhi":0.224,"avg_put_ratio":0.204,"action_shares":{"risk_on":0.294,"defensive":0.412,"commodity_hedge":0.118,"trim_derisk":0.176,"hold_steady":0.0},"pca_x":-1.389,"pca_y":-5.406},{"key":"soros","transitions":17,"avg_turnover":0.334,"avg_hhi":0.018,"avg_put_ratio":0.124,"action_shares":{"risk_on":0.412,"defensive":0.176,"commodity_hedge":0.0,"trim_derisk":0.176,"hold_steady":0.235},"pca_x":0.484,"pca_y":0.093},{"key":"thirdpoint","transitions":17,"avg_turnover":0.293,"avg_hhi":0.063,"avg_put_ratio":0.006,"action_shares":{"risk_on":0.529,"defensive":0.059,"commodity_hedge":0.0,"trim_derisk":0.353,"hold_steady":0.059},"pca_x":-0.914,"pca_y":1.122},{"key":"tiger","transitions":17,"avg_turnover":0.131,"avg_hhi":0.069,"avg_put_ratio":0.0,"action_shares":{"risk_on":0.471,"defensive":0.118,"commodity_hedge":0.0,"trim_derisk":0.412,"hold_steady":0.0},"pca_x":-1.124,"pca_y":1.128}],"var_explained":[0.39,0.371]},"latest_macro":{"fed_chg":0.25,"unrate_chg":-0.1,"gs10_chg":0.29,"cpi_yoy":3.7325,"sp500_qoq":-4.2275,"oil_qoq":-9.637,"vix_avg":20.0365,"fed_level":3.88,"unrate_level":4.0,"gs10_level":4.97},"latest_macro_date":"2026-12-24","n_quarters":204,"n_positions":10653,"avg_lag_days":44.9,"fred_series":["CPIAUCSL","DCOILWTICO","FEDFUNDS","GS10","PCU2122212122210","SP500","UNRATE","VIXCLS"],"recent":{"appaloosa":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.3632,"net_eq_flow":0.0915,"hhi":0.1288,"put_ratio":0.3359},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"hold_steady","turnover":0.2316,"net_eq_flow":0.0062,"hhi":0.0592,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.1735,"net_eq_flow":-0.0762,"hhi":0.0534,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2596,"net_eq_flow":-0.1041,"hhi":0.0472,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"defensive","turnover":0.228,"net_eq_flow":-0.0246,"hhi":0.0699,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.1865,"net_eq_flow":0.063,"hhi":0.0829,"put_ratio":0.0329}],"baupost":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-03-31","lag_days":44,"action":"risk_on","turnover":0.1522,"net_eq_flow":0.1192,"hhi":0.0746,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"risk_on","turnover":0.2334,"net_eq_flow":0.1151,"hhi":0.0706,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"risk_on","turnover":0.1719,"net_eq_flow":0.0672,"hhi":0.0695,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-14","cutoff_date":"2025-12-31","lag_days":44,"action":"hold_steady","turnover":0.2275,"net_eq_flow":-0.0,"hhi":0.0641,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-13","cutoff_date":"2026-03-31","lag_days":44,"action":"trim_derisk","turnover":0.1489,"net_eq_flow":-0.053,"hhi":0.0684,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-06-30","lag_days":44,"action":"trim_derisk","turnover":0.1119,"net_eq_flow":-0.0617,"hhi":0.0744,"put_ratio":0.0}],"berkshire":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"hold_steady","turnover":0.0216,"net_eq_flow":-0.0121,"hhi":0.127,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.0347,"net_eq_flow":-0.0239,"hhi":0.1217,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"hold_steady","turnover":0.0251,"net_eq_flow":-0.0187,"hhi":0.1215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"risk_on","turnover":0.0685,"net_eq_flow":-0.0193,"hhi":0.1267,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.0363,"net_eq_flow":0.0443,"hhi":0.1185,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"hold_steady","turnover":0.0093,"net_eq_flow":-0.0016,"hhi":0.1168,"put_ratio":0.0}],"bridgewater":[{"report_date":"2025-06-30","filing_date":"2025-08-13","cutoff_date":"2025-03-31","lag_days":44,"action":"risk_on","turnover":0.2374,"net_eq_flow":0.0482,"hhi":0.019,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-13","cutoff_date":"2025-06-30","lag_days":44,"action":"trim_derisk","turnover":0.266,"net_eq_flow":-0.1078,"hhi":0.0192,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"risk_on","turnover":0.1749,"net_eq_flow":0.0386,"hhi":0.0215,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2426,"net_eq_flow":-0.1166,"hhi":0.0284,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"commodity_hedge","turnover":0.2329,"net_eq_flow":-0.0525,"hhi":0.03,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.2508,"net_eq_flow":-0.0806,"hhi":0.0396,"put_ratio":0.0}],"citadel":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"hold_steady","turnover":0.1063,"net_eq_flow":0.0014,"hhi":0.0162,"put_ratio":0.3873},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.1082,"net_eq_flow":-0.0136,"hhi":0.0106,"put_ratio":0.38},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"hold_steady","turnover":0.1703,"net_eq_flow":0.0292,"hhi":0.0087,"put_ratio":0.3913},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"hold_steady","turnover":0.1031,"net_eq_flow":-0.0075,"hhi":0.0073,"put_ratio":0.3677},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"hold_steady","turnover":0.1724,"net_eq_flow":0.0082,"hhi":0.0072,"put_ratio":0.3597},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"hold_steady","turnover":0.1016,"net_eq_flow":0.0009,"hhi":0.008,"put_ratio":0.3832}],"coatue":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.1629,"net_eq_flow":0.1526,"hhi":0.0439,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.1325,"net_eq_flow":0.0324,"hhi":0.0418,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.1161,"net_eq_flow":-0.0402,"hhi":0.0371,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.2029,"net_eq_flow":-0.2547,"hhi":0.0409,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.2361,"net_eq_flow":0.3103,"hhi":0.0511,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.1664,"net_eq_flow":0.1777,"hhi":0.0486,"put_ratio":0.0}],"duquesne":[{"report_date":"2025-06-30","filing_date":"2025-08-15","cutoff_date":"2025-03-31","lag_days":46,"action":"risk_on","turnover":0.3653,"net_eq_flow":0.1346,"hhi":0.0546,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"trim_derisk","turnover":0.3432,"net_eq_flow":-0.0468,"hhi":0.0403,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.4372,"net_eq_flow":-0.0114,"hhi":0.0449,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.3544,"net_eq_flow":-0.2634,"hhi":0.0422,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.3843,"net_eq_flow":0.2345,"hhi":0.0549,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.321,"net_eq_flow":-0.128,"hhi":0.0447,"put_ratio":0.0}],"pershing":[{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-09-30","lag_days":45,"action":"hold_steady","turnover":0.0446,"net_eq_flow":-0.0177,"hhi":0.1155,"put_ratio":0.0},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2024-12-31","lag_days":45,"action":"risk_on","turnover":0.2015,"net_eq_flow":0.016,"hhi":0.1137,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.1037,"net_eq_flow":0.0333,"hhi":0.1262,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"hold_steady","turnover":0.004,"net_eq_flow":-0.0079,"hhi":0.1291,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"risk_on","turnover":0.2014,"net_eq_flow":0.1426,"hhi":0.1307,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.1787,"net_eq_flow":-0.033,"hhi":0.1299,"put_ratio":0.0}],"scion":[{"report_date":"2024-06-30","filing_date":"2024-08-14","cutoff_date":"2024-03-31","lag_days":45,"action":"trim_derisk","turnover":0.5081,"net_eq_flow":-0.4676,"hhi":0.0691,"put_ratio":0.0},{"report_date":"2024-09-30","filing_date":"2024-11-14","cutoff_date":"2024-06-30","lag_days":45,"action":"risk_on","turnover":0.7201,"net_eq_flow":0.1858,"hhi":0.1328,"put_ratio":0.0},{"report_date":"2024-12-31","filing_date":"2025-02-14","cutoff_date":"2024-09-30","lag_days":45,"action":"defensive","turnover":0.4392,"net_eq_flow":0.0217,"hhi":0.1256,"put_ratio":0.3599},{"report_date":"2025-03-31","filing_date":"2025-05-15","cutoff_date":"2024-12-31","lag_days":45,"action":"defensive","turnover":1.7012,"net_eq_flow":-0.8063,"hhi":0.1043,"put_ratio":0.0},{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":1.8962,"net_eq_flow":0.205,"hhi":0.2889,"put_ratio":0.9337},{"report_date":"2025-09-30","filing_date":"2025-11-03","cutoff_date":"2025-06-30","lag_days":34,"action":"defensive","turnover":1.6787,"net_eq_flow":0.0309,"hhi":0.1262,"put_ratio":0.0}],"soros":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"trim_derisk","turnover":0.3818,"net_eq_flow":-0.0756,"hhi":0.014,"put_ratio":0.0858},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.3696,"net_eq_flow":0.0619,"hhi":0.0144,"put_ratio":0.1481},{"report_date":"2025-12-31","filing_date":"2026-02-13","cutoff_date":"2025-09-30","lag_days":44,"action":"defensive","turnover":0.3948,"net_eq_flow":0.1558,"hhi":0.0181,"put_ratio":0.0334},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"hold_steady","turnover":0.3699,"net_eq_flow":0.0119,"hhi":0.0153,"put_ratio":0.1063},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.3082,"net_eq_flow":0.014,"hhi":0.0189,"put_ratio":0.1857},{"report_date":"2026-09-30","filing_date":"2026-11-13","cutoff_date":"2026-06-30","lag_days":44,"action":"risk_on","turnover":0.3842,"net_eq_flow":-0.0614,"hhi":0.012,"put_ratio":0.0502}],"thirdpoint":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.2078,"net_eq_flow":0.0914,"hhi":0.0448,"put_ratio":0.0282},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"risk_on","turnover":0.2677,"net_eq_flow":0.0451,"hhi":0.0402,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.2636,"net_eq_flow":-0.1153,"hhi":0.0411,"put_ratio":0.0648},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.3918,"net_eq_flow":-0.702,"hhi":0.0427,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"risk_on","turnover":0.6576,"net_eq_flow":1.0099,"hhi":0.0874,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"risk_on","turnover":0.5262,"net_eq_flow":0.068,"hhi":0.0518,"put_ratio":0.0062}],"tiger":[{"report_date":"2025-06-30","filing_date":"2025-08-14","cutoff_date":"2025-03-31","lag_days":45,"action":"risk_on","turnover":0.0819,"net_eq_flow":0.0421,"hhi":0.0593,"put_ratio":0.0},{"report_date":"2025-09-30","filing_date":"2025-11-14","cutoff_date":"2025-06-30","lag_days":45,"action":"trim_derisk","turnover":0.0945,"net_eq_flow":-0.1424,"hhi":0.0626,"put_ratio":0.0},{"report_date":"2025-12-31","filing_date":"2026-02-17","cutoff_date":"2025-09-30","lag_days":48,"action":"trim_derisk","turnover":0.0594,"net_eq_flow":-0.0477,"hhi":0.0527,"put_ratio":0.0},{"report_date":"2026-03-31","filing_date":"2026-05-15","cutoff_date":"2025-12-31","lag_days":45,"action":"trim_derisk","turnover":0.1428,"net_eq_flow":-0.1242,"hhi":0.0522,"put_ratio":0.0},{"report_date":"2026-06-30","filing_date":"2026-08-14","cutoff_date":"2026-03-31","lag_days":45,"action":"trim_derisk","turnover":0.1628,"net_eq_flow":-0.1359,"hhi":0.0624,"put_ratio":0.0},{"report_date":"2026-09-30","filing_date":"2026-11-16","cutoff_date":"2026-06-30","lag_days":47,"action":"trim_derisk","turnover":0.1307,"net_eq_flow":-0.1586,"hhi":0.0565,"put_ratio":0.0}]}}}},"s2":{"strict_live":{"asof":"strict_live","n_train":126,"n_test":78,"pca_var_explained":[0.587,0.188],"tuned_l2_fund":2.0,"tuned_l2_macro_pca":100000.0,"temp_pca":1.461,"temp_fund_only":1.84,"metrics":{"fund_only":{"ll":1.1779,"acc":0.4872,"brier":0.6231,"ece":0.0463},"fund_only_temp":{"ll":1.2904,"acc":0.4872,"brier":0.6698,"ece":0.1535},"fund_only_dirichlet":{"ll":1.1716,"acc":0.4615,"brier":0.6162,"ece":0.0717},"pca_ridge":{"ll":1.1783,"acc":0.4872,"brier":0.6233,"ece":0.0466},"pca_ridge_temp":{"ll":1.2442,"acc":0.4872,"brier":0.6502,"ece":0.1193},"pca_ridge_dirichlet":{"ll":1.1639,"acc":0.4615,"brier":0.6146,"ece":0.0465}},"dm_vs_fund_only":{"pca_ridge":{"mean_diff":0.0004,"dm_stat":1.682,"p_value":0.0926,"bandwidth":3},"pca_ridge_dirichlet":{"mean_diff":-0.014,"dm_stat":-0.58,"p_value":0.5621,"bandwidth":3},"fund_only_temp":{"mean_diff":0.1125,"dm_stat":4.067,"p_value":0.0,"bandwidth":3},"fund_only_dirichlet":{"mean_diff":-0.0062,"dm_stat":-0.246,"p_value":0.8055,"bandwidth":3}}},"report":{"asof":"report","n_train":138,"n_test":78,"pca_var_explained":[0.559,0.201],"tuned_l2_fund":1.0,"tuned_l2_macro_pca":16.0,"temp_pca":1.84,"temp_fund_only":2.117,"metrics":{"fund_only":{"ll":1.1448,"acc":0.4744,"brier":0.6091,"ece":0.0569},"fund_only_temp":{"ll":1.2809,"acc":0.4744,"brier":0.6633,"ece":0.1437},"fund_only_dirichlet":{"ll":1.1517,"acc":0.4615,"brier":0.6047,"ece":0.0504},"pca_ridge":{"ll":1.2604,"acc":0.4615,"brier":0.6627,"ece":0.1538},"pca_ridge_temp":{"ll":1.3022,"acc":0.4615,"brier":0.6744,"ece":0.1147},"pca_ridge_dirichlet":{"ll":1.2262,"acc":0.4615,"brier":0.6394,"ece":0.1525}},"dm_vs_fund_only":{"pca_ridge":{"mean_diff":0.1157,"dm_stat":2.766,"p_value":0.0057,"bandwidth":3},"pca_ridge_dirichlet":{"mean_diff":0.0815,"dm_stat":2.49,"p_value":0.0128,"bandwidth":3},"fund_only_temp":{"mean_diff":0.1361,"dm_stat":3.654,"p_value":0.0003,"bandwidth":3},"fund_only_dirichlet":{"mean_diff":0.0069,"dm_stat":0.241,"p_value":0.8095,"bandwidth":3}}},"filing_overlap":{"asof":"filing_overlap","n_train":138,"n_test":78,"pca_var_explained":[0.562,0.206],"tuned_l2_fund":1.0,"tuned_l2_macro_pca":100000.0,"temp_pca":1.755,"temp_fund_only":2.117,"metrics":{"fund_only":{"ll":1.1448,"acc":0.4744,"brier":0.6091,"ece":0.0569},"fund_only_temp":{"ll":1.2809,"acc":0.4744,"brier":0.6633,"ece":0.1437},"fund_only_dirichlet":{"ll":1.1517,"acc":0.4615,"brier":0.6047,"ece":0.0504},"pca_ridge":{"ll":1.1447,"acc":0.4744,"brier":0.609,"ece":0.0571},"pca_ridge_temp":{"ll":1.2412,"acc":0.4744,"brier":0.6462,"ece":0.1169},"pca_ridge_dirichlet":{"ll":1.1415,"acc":0.4872,"brier":0.6022,"ece":0.0765}},"dm_vs_fund_only":{"pca_ridge":{"mean_diff":-0.0001,"dm_stat":-0.797,"p_value":0.4256,"bandwidth":3},"pca_ridge_dirichlet":{"mean_diff":-0.0033,"dm_stat":-0.121,"p_value":0.9034,"bandwidth":3},"fund_only_temp":{"mean_diff":0.1361,"dm_stat":3.654,"p_value":0.0003,"bandwidth":3},"fund_only_dirichlet":{"mean_diff":0.0069,"dm_stat":0.241,"p_value":0.8095,"bandwidth":3}}}},"s3":{"portfolio_ndcg":{"persistent_ndcg@10":0.8442,"ema_0.5_ndcg@10":0.8177,"uniform_ndcg@10":0.3699,"n_quarters_eval":96},"strict_live":{"asof":"strict_live","n_train":126,"n_test":78,"tuned_flat_l2":1.0,"tuned_hier_l2":{"group":4.0,"fund":4.0},"metrics":{"global_complete_pool":{"ll":1.3491,"acc":0.4103,"brier":0.7131,"ece":0.0973},"no_pool_fund":{"ll":1.2292,"acc":0.5,"brier":0.6329,"ece":0.0989},"persistent_lag1":{"ll":1.4642,"acc":0.4487,"brier":0.8021,"ece":0.2938},"ema_decay_0.65":{"ll":1.2067,"acc":0.4103,"brier":0.6605,"ece":0.1581},"flat_partial_pool":{"ll":1.1679,"acc":0.5,"brier":0.6201,"ece":0.0586},"style_hierarchical":{"ll":1.1895,"acc":0.4872,"brier":0.6322,"ece":0.0856}},"dm_hier_vs_flat":{"mean_diff":0.0216,"dm_stat":0.994,"p_value":0.3202,"bandwidth":3},"dm_hier_vs_ema":{"mean_diff":-0.0172,"dm_stat":-0.254,"p_value":0.7997,"bandwidth":3}},"report":{"asof":"report","n_train":138,"n_test":78,"tuned_flat_l2":1.0,"tuned_hier_l2":{"group":2.0,"fund":2.0},"metrics":{"global_complete_pool":{"ll":1.361,"acc":0.2949,"brier":0.7198,"ece":0.0012},"no_pool_fund":{"ll":1.1984,"acc":0.5,"brier":0.614,"ece":0.0896},"persistent_lag1":{"ll":1.4442,"acc":0.4615,"brier":0.7862,"ece":0.2795},"ema_decay_0.65":{"ll":1.165,"acc":0.4615,"brier":0.6353,"ece":0.1567},"flat_partial_pool":{"ll":1.1454,"acc":0.4744,"brier":0.6093,"ece":0.0573},"style_hierarchical":{"ll":1.1474,"acc":0.4744,"brier":0.6122,"ece":0.0652}},"dm_hier_vs_flat":{"mean_diff":0.002,"dm_stat":0.188,"p_value":0.8507,"bandwidth":3},"dm_hier_vs_ema":{"mean_diff":-0.0177,"dm_stat":-0.251,"p_value":0.8016,"bandwidth":3}}},"am":[{"fund":"citadel","report_date":"2026-06-30","filing_date":"2026-09-02","type":"RESTATEMENT","positions":13572,"value_b":875.01,"in_window":true},{"fund":"coatue","report_date":"2025-12-31","filing_date":"2026-05-15","type":"RESTATEMENT","positions":52,"value_b":39.96,"in_window":true},{"fund":"berkshire","report_date":"2025-03-31","filing_date":"2025-08-14","type":"NEW HOLDINGS","positions":4,"value_b":1.11,"in_window":true},{"fund":"pershing","report_date":"2024-12-31","filing_date":"2025-04-16","type":"NEW HOLDINGS","positions":1,"value_b":0.05,"in_window":true},{"fund":"scion","report_date":"2023-12-31","filing_date":"2024-02-16","type":"RESTATEMENT","positions":25,"value_b":0.09,"in_window":true},{"fund":"berkshire","report_date":"2023-12-31","filing_date":"2024-05-15","type":"NEW HOLDINGS","positions":1,"value_b":4.54,"in_window":true},{"fund":"berkshire","report_date":"2023-09-30","filing_date":"2023-11-16","type":"RESTATEMENT","positions":45,"value_b":313.26,"in_window":true},{"fund":"berkshire","report_date":"2023-09-30","filing_date":"2024-05-15","type":"NEW HOLDINGS","positions":1,"value_b":1.7,"in_window":true},{"fund":"pershing","report_date":"2021-12-31","filing_date":"2022-03-07","type":"NEW HOLDINGS","positions":1,"value_b":0.2,"in_window":true},{"fund":"citadel","report_date":"2021-09-30","filing_date":"2022-03-11","type":"NEW HOLDINGS","positions":34,"value_b":0.16,"in_window":false},{"fund":"duquesne","report_date":"2021-06-30","filing_date":"2021-11-17","type":"NEW HOLDINGS","positions":3,"value_b":0.55,"in_window":false},{"fund":"coatue","report_date":"2021-06-30","filing_date":"2021-11-12","type":"NEW HOLDINGS","positions":1,"value_b":0.3,"in_window":false},{"fund":"duquesne","report_date":"2021-03-31","filing_date":"2021-11-17","type":"NEW HOLDINGS","positions":3,"value_b":0.64,"in_window":false},{"fund":"citadel","report_date":"2021-03-31","filing_date":"2021-05-21","type":"NEW HOLDINGS","positions":2,"value_b":0.01,"in_window":false},{"fund":"citadel","report_date":"2021-03-31","filing_date":"2021-05-21","type":"RESTATEMENT","positions":13104,"value_b":407.63,"in_window":false},{"fund":"berkshire","report_date":"2020-09-30","filing_date":"2021-02-16","type":"NEW HOLDINGS","positions":3,"value_b":7.04,"in_window":false}],"opt_counts":{"equity":15707,"index_hedge":69,"directional_call":754,"protective_put":135,"standalone_put":242,"paired_vol":2906},"pos_sectors":[["tech_growth",3431],["defensive",1819],["consumer_cyclical",1367],["financials",1031],["other",787],["industrials",695],["broad_index",673],["energy_commodity",582],["real_estate",122],["gold_metals",76],["cash_treasury",70]]}</script>
+<script>
+const DATA = JSON.parse(document.getElementById("payload").textContent);
+const DP = DATA.dp, S2 = DATA.s2, S3 = DATA.s3, AM = DATA.am;
+
+const ACT_META = {
+  risk_on: ["Risk-On", "#34d399"],
+  defensive: ["Defensive", "#38bdf8"],
+  commodity_hedge: ["Commodity Hedge", "#fbbf24"],
+  trim_derisk: ["Trim / De-Risk", "#f87171"],
+  hold_steady: ["Hold Steady", "#94a3b8"],
+};
+const MACRO_META = {
+  fed_chg: ["Fed Funds Rate QoQ", "% pts", -2, 2, 0.05],
+  unrate_chg: ["Unemployment QoQ", "% pts", -1.5, 2.5, 0.05],
+  gs10_chg: ["10Y Treasury Yield QoQ", "% pts", -1.5, 1.5, 0.05],
+  cpi_yoy: ["CPI Inflation YoY", "%", 0, 10, 0.1],
+  sp500_qoq: ["S&P 500 Return QoQ", "%", -25, 25, 0.5],
+  oil_qoq: ["WTI Crude Oil QoQ", "%", -40, 40, 1.0],
+  vix_avg: ["VIX Volatility (Avg)", "pts", 10, 60, 0.5],
+};
+const OPT_META = {
+  equity: "Regular Stock / ETF (Equity)",
+  paired_vol: "Paired Call + Put (Volatility / Market-Making — Excluded)",
+  directional_call: "Standalone Call Option (→ Risk-On)",
+  protective_put: "Protective Put on Held Stock (Hedge Overlay — Excluded)",
+  standalone_put: "Standalone Put Option (→ Defensive)",
+  index_hedge: "Broad Index Put Hedge (SPY/QQQ/IWM — Excluded)",
+};
+const SEC_META = {
+  tech_growth: "Tech & Growth",
+  financials: "Financials",
+  defensive: "Healthcare / Staples / Utilities",
+  consumer_cyclical: "Consumer Cyclical",
+  industrials: "Industrials",
+  energy_commodity: "Energy & Commodities",
+  other: "Unclassified ('Other')",
+  broad_index: "Broad Index ETFs",
+  real_estate: "Real Estate",
+  gold_metals: "Gold & Metals",
+  cash_treasury: "Cash / Treasury ETFs",
+};
+const FUND_MAP = Object.fromEntries(DP.funds.map(f => [f.key, f]));
+function fmtPct(v, d = 1) { return (v * 100).toFixed(d) + "%"; }
+function softmax(arr) {
+  const mx = Math.max(...arr), ex = arr.map(v => Math.exp(v - mx)), s = ex.reduce((a, b) => a + b, 0);
+  return ex.map(v => v / s);
+}
+function matVec(W, x) {
+  const c = W[0].length, out = new Array(c).fill(0), lim = Math.min(W.length, x.length);
+  for (let i = 0; i < lim; i++) { const xi = x[i]; if (!xi) continue; for (let j = 0; j < c; j++) out[j] += xi * W[i][j]; }
+  return out;
+}
+
+// --- Tabs ---
+document.querySelectorAll("nav.tabs button").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll("nav.tabs button").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+}));
+
+// --- TAB 1: OVERVIEW ---
+const sl = S3.strict_live;
+document.getElementById("kpi-row").innerHTML = [
+  ["Best Strict-Live LL", sl.metrics.flat_partial_pool.ll.toFixed(4), "Flat Fund-Only Ridge CV (50.0% acc)"],
+  ["With Dirichlet (ODIR)", S2.strict_live.metrics.pca_ridge_dirichlet.ll.toFixed(4), "Brier 0.6146 · ECE 0.0465 (p=0.56 vs FO)"],
+  ["CUSIPs Resolved (OpenFIGI)", "94.5%", "1,122 / 1,187 · 'Other' 62.5% → 7.4%"],
+  ["Weight Persistence NDCG@10", S3.portfolio_ndcg["persistent_ndcg@10"].toFixed(4), "vs EMA-0.5 (0.8177) & Uniform (0.3699)"],
+  ["13F-HR/A Amendments", String(AM.length), "6 funds · 8 inside 20Q window · 0 label flips"],
+].map(([l, v, n]) => `<div class="kpi"><div class="label">${l}</div><div class="val">${v}</div><div class="note">${n}</div></div>`).join("");
+
+let ovMode = "strict_live";
+function renderOverview() {
+  const s3m = S3[ovMode], s2m = S2[ovMode], baseM = DP.modes[ovMode].quarter.metrics;
+  document.getElementById("ov-sub").textContent =
+    `Mode: ${ovMode === "strict_live" ? "Strict Live (lag-2, zero target overlap)" : "Quarter-End Report (ex-post q-1 state)"} · n_train = ${s3m.n_train}, n_test = ${s3m.n_test} quarters across 12 funds`;
+  const rows = [
+    ["Random Guess (Uniform)", "Equal 20% across all 5 actions", baseM.uniform.ll, 0.20, null, null, "1-in-5 baseline"],
+    ["Macro Factors Only", "7 FRED series, no fund identity", baseM.macro_only.ll, baseM.macro_only.acc, null, null, "Overfits without fund identity"],
+    ["Last Quarter Repeated (Causal)", "Repeats latest filed action", s3m.metrics.persistent_lag1.ll, s3m.metrics.persistent_lag1.acc, s3m.metrics.persistent_lag1.brier, s3m.metrics.persistent_lag1.ece, "High variance / overconfident"],
+    ["Global Prior (All Funds Pooled)", "Base rate across every fund", s3m.metrics.global_complete_pool.ll, s3m.metrics.global_complete_pool.acc, s3m.metrics.global_complete_pool.brier, s3m.metrics.global_complete_pool.ece, "Ignores individual fund style"],
+    ["Full Raw (Fund + Macro)", "Unshrunk fund + 7 macro features", baseM.full.ll, baseM.full.acc, null, null, "Unshrunk macro slopes hurt"],
+    ["Temperature Scaling (Rejected)", "Post-hoc softmax softening", s2m.metrics.fund_only_temp.ll, s2m.metrics.fund_only_temp.acc, s2m.metrics.fund_only_temp.brier, s2m.metrics.fund_only_temp.ece, "Significantly worse (p < 0.001)"],
+    ["Fund-Only (No Pooling)", "Empirical fund rates, tiny L2=0.05", s3m.metrics.no_pool_fund.ll, s3m.metrics.no_pool_fund.acc, s3m.metrics.no_pool_fund.brier, s3m.metrics.no_pool_fund.ece, "Too little shrinkage on small N"],
+    ["Causal EMA History", "Exponentially weighted past filings (α=0.65)", s3m.metrics["ema_decay_0.65"].ll, s3m.metrics["ema_decay_0.65"].acc, s3m.metrics["ema_decay_0.65"].brier, s3m.metrics["ema_decay_0.65"].ece, "Simple causal moving average"],
+    ["Style-Grouped Hierarchical", "4 hand-assigned clusters → fund", s3m.metrics.style_hierarchical.ll, s3m.metrics.style_hierarchical.acc, s3m.metrics.style_hierarchical.brier, s3m.metrics.style_hierarchical.ece, `Does not beat flat (p=${s3m.dm_hier_vs_flat.p_value.toFixed(2)})`],
+    ["Flat Partial Pooling (Fund-Only CV)", "Fund style shrunk to global mean", s3m.metrics.flat_partial_pool.ll, s3m.metrics.flat_partial_pool.acc, s3m.metrics.flat_partial_pool.brier, s3m.metrics.flat_partial_pool.ece, "Best simple interpretable model"],
+    ["PCA + Ridge + Dirichlet ODIR", "2 macro PCs + Ridge + calibration", s2m.metrics.pca_ridge_dirichlet.ll, s2m.metrics.pca_ridge_dirichlet.acc, s2m.metrics.pca_ridge_dirichlet.brier, s2m.metrics.pca_ridge_dirichlet.ece, ovMode === "strict_live" ? "Lowest strict-live LL (n.s. vs FO)" : "Degraded by l2_macro=16 in report"],
+  ].sort((a, b) => a[2] - b[2]);
+
+  document.getElementById("ladder-bars").innerHTML = rows.map(([name, , ll, acc], i) => {
+    const col = i <= 1 ? "#34d399" : i <= 4 ? "#38bdf8" : ll > 1.3 ? "#f87171" : "#64748b";
+    return `<div class="tree-row"><div style="width:265px;color:${i===0?'#fff':'var(--muted)'};font-weight:${i===0?700:400}">${name}</div>
+      <div class="bar-wrap" style="flex:1"><div class="bar" style="width:${Math.min(100, (ll / 1.7) * 100).toFixed(1)}%;background:${col}"></div></div>
+      <div class="mono" style="width:58px;text-align:right">${ll.toFixed(4)}</div>
+      <div class="mono" style="width:50px;text-align:right;color:var(--muted)">${fmtPct(acc)}</div></div>`;
+  }).join("");
+
+  document.querySelector("#ladder-table tbody").innerHTML = rows.map(([name, desc, ll, acc, br, ece, note], i) =>
+    `<tr class="${i === 0 ? 'highlight' : note.includes('worse') ? 'bad-row' : ''}">
+      <td><strong>${name}</strong><div style="font-size:10.8px;color:var(--muted)">${desc}</div></td><td class="num mono">${ll.toFixed(4)}</td><td class="num mono">${fmtPct(acc)}</td>
+      <td class="num mono">${br == null ? '—' : br.toFixed(4)}</td><td class="num mono">${ece == null ? '—' : ece.toFixed(4)}</td>
+      <td style="color:var(--muted);font-size:12px">${note}</td></tr>`
+  ).join("");
+}
+document.querySelectorAll("#ov-mode button").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll("#ov-mode button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active"); ovMode = btn.dataset.mode; renderOverview();
+}));
+renderOverview();
+
+// --- TAB 2: POPULATION VISUALS ---
+function jumpToFund(key) {
+  renderFundProfile(key); renderFundTable();
+  document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === "funds"));
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("active", p.id === "tab-funds"));
+}
+(function renderPop() {
+  const pca = DP.modes.strict_live.pca;
+  document.getElementById("pca-sub").textContent =
+    `PC1 (${fmtPct(pca.var_explained[0])} var) + PC2 (${fmtPct(pca.var_explained[1])} var) = ${fmtPct(pca.var_explained[0] + pca.var_explained[1])} of fund-style variance.`;
+  const W = 560, H = 320, pL = 44, pR = 30, pT = 20, pB = 34;
+  const xs = pca.funds.map(f => f.pca_x), ys = pca.funds.map(f => f.pca_y);
+  const xMin = Math.min(...xs) - 0.35, xMax = Math.max(...xs) + 0.45, yMin = Math.min(...ys) - 0.35, yMax = Math.max(...ys) + 0.35;
+  const sx = v => pL + (v - xMin) / (xMax - xMin) * (W - pL - pR), sy = v => pT + (1 - (v - yMin) / (yMax - yMin)) * (H - pT - pB);
+  const shortF = k => (FUND_MAP[k] ? FUND_MAP[k].name.split(" ")[0] : k);
+  const pDots = pca.funds.map(f => {
+    const meta = FUND_MAP[f.key] || { latest_aum_b: 10, latest_action: "hold_steady", name: f.key };
+    const r = 6 + Math.min(20, Math.sqrt(meta.latest_aum_b) * 0.9);
+    const col = (ACT_META[meta.latest_action] || ["", "#94a3b8"])[1];
+    const cx = sx(f.pca_x).toFixed(1), cy = sy(f.pca_y).toFixed(1);
+    return `<g class="f-dot" data-k="${f.key}" style="cursor:pointer">
+      <title>${meta.name} | AUM $${meta.latest_aum_b}B | latest: ${(ACT_META[meta.latest_action]||[meta.latest_action])[0]}</title>
+      <circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.74" stroke="#0b1018" stroke-width="1.2"/>
+      <text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 3.5).toFixed(1)}" fill="#e2e8f0" font-size="10.5">${shortF(f.key)}</text></g>`;
+  }).join("");
+  document.getElementById("pca-svg").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <line x1="${pL}" y1="${sy(0)}" x2="${W-pR}" y2="${sy(0)}" stroke="#273449" stroke-dasharray="3,3"/>
+    <line x1="${sx(0)}" y1="${pT}" x2="${sx(0)}" y2="${H-pB}" stroke="#273449" stroke-dasharray="3,3"/>
+    <text x="${W/2}" y="${H-8}" fill="#93a4bc" font-size="11" text-anchor="middle">PC1 (${fmtPct(pca.var_explained[0])} variance)</text>
+    <text x="14" y="${H/2}" fill="#93a4bc" font-size="11" text-anchor="middle" transform="rotate(-90 14 ${H/2})">PC2 (${fmtPct(pca.var_explained[1])})</text>
+    ${pDots}</svg>`;
+
+  // Turnover vs HHI scatter
+  const hMax = Math.max(...pca.funds.map(f => f.avg_hhi)) * 1.15, tMax = Math.max(...pca.funds.map(f => f.avg_turnover)) * 1.15;
+  const hx = v => pL + (v / hMax) * (W - pL - pR), ty = v => pT + (1 - v / tMax) * (H - pT - pB);
+  const tDots = pca.funds.map(f => {
+    const meta = FUND_MAP[f.key] || { latest_aum_b: 10, latest_action: "hold_steady", name: f.key };
+    const r = 6 + Math.min(20, Math.sqrt(meta.latest_aum_b) * 0.9);
+    const col = (ACT_META[meta.latest_action] || ["", "#94a3b8"])[1];
+    const cx = hx(f.avg_hhi).toFixed(1), cy = ty(f.avg_turnover).toFixed(1);
+    return `<g class="f-dot" data-k="${f.key}" style="cursor:pointer">
+      <title>${meta.name} | Avg HHI=${f.avg_hhi.toFixed(3)} | Avg Turnover=${fmtPct(f.avg_turnover)} | Put Ratio=${fmtPct(f.avg_put_ratio)}</title>
+      <circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.74" stroke="#0b1018" stroke-width="1.2"/>
+      <text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 3.5).toFixed(1)}" fill="#e2e8f0" font-size="10.5">${shortF(f.key)}</text></g>`;
+  }).join("");
+  document.getElementById("turn-svg").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <line x1="${pL}" y1="${H-pB}" x2="${W-pR}" y2="${H-pB}" stroke="#273449"/>
+    <line x1="${pL}" y1="${pT}" x2="${pL}" y2="${H-pB}" stroke="#273449"/>
+    <text x="${W/2}" y="${H-8}" fill="#93a4bc" font-size="11" text-anchor="middle">Average Concentration (HHI — higher = fewer, bigger bets)</text>
+    <text x="14" y="${H/2}" fill="#93a4bc" font-size="11" text-anchor="middle" transform="rotate(-90 14 ${H/2})">Avg Quarterly Turnover</text>
+    ${tDots}</svg>`;
+  document.querySelectorAll(".f-dot").forEach(el => el.addEventListener("click", () => jumpToFund(el.dataset.k)));
+
+  // Historical action mix stacked bars
+  document.getElementById("mix-legend").innerHTML = DP.quarter_actions.map(a =>
+    `<span style="margin-right:10px"><span style="color:${ACT_META[a][1]}">■</span> ${ACT_META[a][0]}</span>`
+  ).join("");
+  document.getElementById("mix-bars").innerHTML = pca.funds.slice().sort((a, b) => (b.action_shares.risk_on || 0) - (a.action_shares.risk_on || 0)).map(f => {
+    const segs = DP.quarter_actions.map(a => {
+      const sh = f.action_shares[a] || 0;
+      return sh > 0 ? `<div style="width:${(sh*100).toFixed(1)}%;background:${ACT_META[a][1]}" title="${ACT_META[a][0]}: ${fmtPct(sh)}"></div>` : "";
+    }).join("");
+    return `<div class="tree-row"><div style="width:155px;font-size:12px">${FUND_MAP[f.key] ? FUND_MAP[f.key].name : f.key}</div><div class="stacked" style="flex:1">${segs}</div></div>`;
+  }).join("");
+
+  // NDCG@10 bars
+  const nd = S3.portfolio_ndcg;
+  document.getElementById("ndcg-bars").innerHTML = [
+    ["Hold Last Quarter Weights (Persistent)", nd["persistent_ndcg@10"], "#34d399"],
+    ["Exponential Moving Avg (α = 0.5)", nd["ema_0.5_ndcg@10"], "#38bdf8"],
+    ["Equal-Weight / Uniform", nd["uniform_ndcg@10"], "#64748b"],
+  ].map(([l, v, c]) => `<div class="tree-row"><div style="width:235px;font-size:12px;color:var(--muted)">${l}</div>
+    <div class="bar-wrap" style="flex:1"><div class="bar" style="width:${(v*100).toFixed(1)}%;background:${c}"></div></div>
+    <div class="mono" style="width:52px;text-align:right">${v.toFixed(4)}</div></div>`).join("");
+
+  // Option roles
+  const optE = Object.entries(DATA.opt_counts).sort((a, b) => b[1] - a[1]);
+  const maxOpt = optE[0][1];
+  document.getElementById("opt-bars").innerHTML = optE.map(([k, v]) =>
+    `<div class="tree-row"><div style="width:260px;font-size:11.5px;color:var(--muted)">${OPT_META[k] || k}</div>
+      <div class="bar-wrap" style="flex:1;height:9px"><div class="bar" style="width:${Math.max(2, v/maxOpt*100).toFixed(1)}%;background:${k==='equity'?'#38bdf8':k==='paired_vol'?'#fbbf24':'#a78bfa'}"></div></div>
+      <div class="mono" style="width:54px;text-align:right;font-size:11px">${v.toLocaleString()}</div></div>`
+  ).join("");
+
+  // Sector buckets
+  const maxSec = DATA.pos_sectors[0][1];
+  document.getElementById("sec-bars").innerHTML = DATA.pos_sectors.slice(0, 8).map(([k, v]) =>
+    `<div class="tree-row"><div style="width:210px;font-size:11.5px;color:var(--muted)">${SEC_META[k] || k}</div>
+      <div class="bar-wrap" style="flex:1;height:9px"><div class="bar" style="width:${(v/maxSec*100).toFixed(1)}%;background:${k==='other'?'#f87171':'#34d399'}"></div></div>
+      <div class="mono" style="width:54px;text-align:right;font-size:11px">${v.toLocaleString()}</div></div>`
+  ).join("");
+})();
+
+// --- TAB 3: NEXT-QUARTER TREE SIMULATOR ---
+const simFund = document.getElementById("sim-fund"), simMode = document.getElementById("sim-mode"), simScen = document.getElementById("sim-scen");
+DP.funds.forEach(f => simFund.add(new Option(`${f.name} ($${f.latest_aum_b}B)`, f.key)));
+Object.entries(DP.scenarios).forEach(([k, sc]) => simScen.add(new Option(sc.title || k, k)));
+const curMacro = { ...DP.modes.strict_live.latest_macro };
+document.getElementById("macro-sliders").innerHTML = DP.macro_names.map(m => {
+  const [lbl, unit, mn, mx, st] = MACRO_META[m] || [m, "", -10, 10, 0.1];
+  const val = curMacro[m] != null ? curMacro[m] : 0;
+  return `<div class="ctrl"><label>${lbl}: <strong id="mv-${m}">${val.toFixed(2)} ${unit}</strong></label>
+    <input type="range" id="ms-${m}" min="${mn}" max="${mx}" step="${st}" value="${val}" /></div>`;
+}).join("");
+
+function predictQuarter(qm, fk, macro, prevAct, stateArr) {
+  const fIdx = qm.funds.indexOf(fk), aIdx = qm.actions.indexOf(prevAct);
+  const x = [1.0];
+  qm.funds.forEach((_, i) => x.push(i === fIdx ? 1.0 : 0.0));
+  qm.macro_names.forEach((m, i) => x.push(((macro[m] || 0) - qm.macro_mean[i]) / (qm.macro_std[i] || 1)));
+  qm.actions.forEach((_, i) => x.push(i === aIdx ? 1.0 : 0.0));
+  stateArr.forEach((sv, i) => x.push((sv - qm.state_mean[i]) / (qm.state_std[i] || 1)));
+  return softmax(matVec(qm.W_full, x));
+}
+function renderSim() {
+  const fk = simFund.value, mode = simMode.value, pack = DP.modes[mode], qm = pack.quarter, fm = FUND_MAP[fk];
+  const macro = {};
+  DP.macro_names.forEach(m => {
+    const v = +document.getElementById("ms-" + m).value;
+    macro[m] = v;
+    document.getElementById("mv-" + m).textContent = `${v.toFixed(2)} ${MACRO_META[m][1]}`;
+  });
+  const p1 = predictQuarter(qm, fk, macro, fm.last_action || "hold_steady", fm.last_state || [0.15, 0.08, 0.0]);
+  const pairs1 = qm.actions.map((a, i) => [a, p1[i]]).sort((a, b) => b[1] - a[1]);
+  document.getElementById("sim-q1-bars").innerHTML = pairs1.map(([a, p]) =>
+    `<div class="tree-row"><div style="width:140px"><strong>${ACT_META[a][0]}</strong></div>
+      <div class="bar-wrap" style="flex:1;height:14px"><div class="bar" style="width:${(p*100).toFixed(1)}%;background:${ACT_META[a][1]}"></div></div>
+      <div class="mono" style="width:52px;text-align:right">${fmtPct(p)}</div></div>`
+  ).join("") + `<div class="sub" style="margin-top:8px">Starting from <strong>${fm.name}</strong>'s latest filing (${fm.latest_report_date}, last action: ${(ACT_META[fm.last_action]||[fm.last_action])[0]}).</div>`;
+
+  document.getElementById("sim-tree").innerHTML = pairs1.slice(0, 4).map(([a1, pr1]) => {
+    const p2 = predictQuarter(qm, fk, macro, a1, fm.last_state || [0.15, 0.08, 0.0]);
+    const top2 = qm.actions.map((a, i) => [a, p2[i]]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return `<div class="tree-q1">
+      <div class="tree-row"><strong style="width:130px">Q+1 ${ACT_META[a1][0]}</strong>
+        <div class="bar-wrap" style="flex:1"><div class="bar" style="width:${(pr1*100).toFixed(1)}%;background:${ACT_META[a1][1]}"></div></div>
+        <span class="mono" style="width:48px;text-align:right">${fmtPct(pr1)}</span></div>
+      ${top2.map(([a2, pr2]) => `<div class="tree-row tree-q2">
+        <span style="width:125px;color:var(--muted)">Q+2 ${ACT_META[a2][0]}</span>
+        <div class="bar-wrap" style="flex:1;height:8px"><div class="bar" style="width:${(pr2*100).toFixed(1)}%;background:${ACT_META[a2][1]}"></div></div>
+        <span class="mono" style="width:92px;text-align:right;color:var(--muted);font-size:11px">${fmtPct(pr2)} (cum ${fmtPct(pr1*pr2)})</span></div>`).join("")}
+    </div>`;
+  }).join("");
+}
+simScen.addEventListener("change", () => {
+  const sc = DP.scenarios[simScen.value];
+  const src = (sc && sc.macro) ? sc.macro : DP.modes[simMode.value].latest_macro;
+  DP.macro_names.forEach(m => { if (src[m] != null) document.getElementById("ms-" + m).value = src[m]; });
+  renderSim();
+});
+[simFund, simMode, ...DP.macro_names.map(m => document.getElementById("ms-" + m))].forEach(el => el.addEventListener("input", renderSim));
+renderSim();
+
+// --- TAB 4: FUND LEADERBOARD ---
+let fSortK = "latest_aum_b", fSortD = -1, selFund = "berkshire";
+function renderFundProfile(k) {
+  selFund = k;
+  const f = FUND_MAP[k], pcaF = DP.modes.strict_live.pca.funds.find(x => x.key === k);
+  document.getElementById("fp-title").textContent = `${f.name} (${f.style})`;
+  document.getElementById("fp-sub").textContent = `CIK ${f.cik} · ${f.filings} filings (${f.transitions} transitions) · Latest: ${f.latest_report_date} (filed ${f.latest_filing_date})`;
+  document.getElementById("fp-actions").innerHTML = pcaF ? DP.quarter_actions.map(a => {
+    const p = pcaF.action_shares[a] || 0;
+    return `<div class="tree-row"><div style="width:130px">${ACT_META[a][0]}</div>
+      <div class="bar-wrap" style="flex:1"><div class="bar" style="width:${(p*100).toFixed(1)}%;background:${ACT_META[a][1]}"></div></div>
+      <div class="mono" style="width:48px;text-align:right">${fmtPct(p)}</div></div>`;
+  }).join("") : "";
+  document.getElementById("fp-sectors").innerHTML = (f.top_sectors || []).map(s => `<span class="badge b-info" style="margin-right:6px">${SEC_META[s] || s}</span>`).join("");
+  document.getElementById("fp-meta").innerHTML = `<table><tbody>
+    <tr><td>Latest AUM</td><td class="num mono">$${f.latest_aum_b.toFixed(2)}B</td></tr>
+    <tr><td>Latest Positions</td><td class="num mono">${f.latest_positions}</td></tr>
+    <tr><td>Avg 13F Filing Lag</td><td class="num mono">${f.avg_lag_days.toFixed(1)} days</td></tr>
+    <tr><td>Avg Turnover / HHI</td><td class="num mono">${pcaF ? fmtPct(pcaF.avg_turnover) + ' / ' + pcaF.avg_hhi.toFixed(3) : '—'}</td></tr>
+    <tr><td>Amended Filings in Window</td><td class="num mono">${f.amendments_in_window || 0}</td></tr>
+  </tbody></table>`;
+}
+function renderFundTable() {
+  const rows = DP.funds.slice().sort((a, b) => (a[fSortK] < b[fSortK] ? -1 : a[fSortK] > b[fSortK] ? 1 : 0) * fSortD);
+  document.querySelector("#fund-table tbody").innerHTML = rows.map(f =>
+    `<tr class="clickable ${f.key === selFund ? 'selected' : ''}" data-k="${f.key}">
+      <td><strong>${f.name}</strong><div style="font-size:10.8px;color:var(--muted)">${f.style}</div></td>
+      <td class="num mono">$${f.latest_aum_b.toFixed(1)}</td><td class="num mono">${f.latest_positions}</td>
+      <td class="num mono">${f.avg_lag_days.toFixed(1)}d</td><td class="num mono">${fmtPct(f.latest_turnover)}</td>
+      <td><span class="badge" style="background:rgba(255,255,255,0.06);color:${(ACT_META[f.latest_action]||['','#e2e8f0'])[1]}">${(ACT_META[f.latest_action]||[f.latest_action])[0]}</span></td>
+      <td class="num mono">${f.amendments_in_window || 0}</td></tr>`
+  ).join("");
+  document.querySelectorAll("#fund-table tr.clickable").forEach(tr => tr.addEventListener("click", () => {
+    renderFundProfile(tr.dataset.k); renderFundTable();
+  }));
+}
+document.querySelectorAll("#fund-table th.sortable").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k; fSortD = fSortK === k ? -fSortD : (k === "name" || k === "latest_action" ? 1 : -1);
+  fSortK = k; renderFundTable();
+}));
+renderFundTable(); renderFundProfile(selFund);
+
+// --- TAB 5: STEP 2 MACRO PCA & CALIBRATION ---
+const modeLabels = {
+  strict_live: ["Strict Live", "lag-2, zero overlap"],
+  report: ["Quarter-End Report", "ex-post q-1 state"],
+  filing_overlap: ["Filing Overlap", "45d macro overlap ⚠️"],
+};
+const s2Rows = [];
+for (const mode of ["strict_live", "report", "filing_overlap"]) {
+  const pack = S2[mode];
+  const mLabels = {
+    fund_only: ["Fund-Only (Ridge CV)", "Shrunk fund style only"],
+    pca_ridge: ["PCA + Ridge CV", "Adds 2 stationary macro PCs"],
+    pca_ridge_dirichlet: ["PCA + Ridge + Dirichlet ODIR", "Adds matrix calibration"],
+    fund_only_temp: ["Fund-Only + Temp Scaling", "Rejected — worsens calibration"],
+  };
+  for (const [mk, [lbl, desc]] of Object.entries(mLabels)) {
+    const m = pack.metrics[mk];
+    const dm = pack.dm_vs_fund_only[mk];
+    const note = mk === "fund_only" ? `l2_fund=${pack.tuned_l2_fund}`
+      : mk === "fund_only_temp" ? `T=${pack.temp_fund_only.toFixed(2)}`
+      : `l2_macro=${pack.tuned_l2_macro_pca} · PCA ${Math.round((pack.pca_var_explained[0]+pack.pca_var_explained[1])*100)}%`;
+    s2Rows.push(`<tr class="${mk === 'fund_only_temp' || (mode === 'report' && mk === 'pca_ridge') ? 'bad-row' : mk === 'pca_ridge_dirichlet' ? 'highlight' : ''}">
+      <td><strong>${modeLabels[mode][0]}</strong><div style="font-size:10.5px;color:var(--muted)">${modeLabels[mode][1]}</div></td>
+      <td><strong>${lbl}</strong><div style="font-size:10.5px;color:var(--muted)">${desc}</div></td>
+      <td class="num mono">${m.ll.toFixed(4)}</td><td class="num mono">${fmtPct(m.acc)}</td>
+      <td class="num mono">${m.brier.toFixed(4)}</td><td class="num mono">${m.ece.toFixed(4)}</td>
+      <td class="num mono">${dm ? `${dm.mean_diff >= 0 ? '+' : ''}${dm.mean_diff.toFixed(4)} (p=${dm.p_value.toFixed(3)})` : 'ref'}</td>
+      <td class="mono" style="color:var(--muted);font-size:11.5px">${note}</td></tr>`);
+  }
+}
+document.querySelector("#s2-table tbody").innerHTML = s2Rows.join("");
+
+// --- TAB 6: AMENDMENTS ---
+document.querySelector("#am-table tbody").innerHTML = AM.map(r =>
+  `<tr class="${r.in_window ? 'highlight' : ''}">
+    <td><strong>${FUND_MAP[r.fund] ? FUND_MAP[r.fund].name : r.fund}</strong></td>
+    <td class="mono">${r.report_date}</td><td class="mono">${r.filing_date}</td>
+    <td><span class="badge ${r.type === 'NEW HOLDINGS' ? 'b-info' : 'b-warn'}">${r.type}</span></td>
+    <td class="num mono">${r.positions.toLocaleString()}</td><td class="num mono">$${r.value_b.toFixed(2)}B</td>
+    <td>${r.in_window ? '<span class="badge b-good">Yes</span>' : '<span class="badge" style="color:var(--muted)">Pre-20Q</span>'}</td></tr>`
+).join("");
+</script>
+</body>
+</html>

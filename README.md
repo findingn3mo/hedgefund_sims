@@ -12,7 +12,9 @@ Standalone SEC EDGAR Form 13F hedge-fund & FRED macroeconomic decision simulatio
   - `strict_live` (**zero overlap, 100% real-time**): predicts `cur_f` using holdings/state from `q-2` (already filed before `prev_report_date`) and macro `<= prev_report_date` shifted by monthly FRED publication lags.
   - `report` (**ex-post quarter-end**): macro `<= prev_report_date` (pub-lag shifted), state from `prev_f` (note: `prev_f` wasn't filed until ~45d later).
   - `filing_overlap` (**warning — leaks 45d of macro**): macro `<= prev_filing_date`, which overlaps ~45 days inside the target quarter.
-- **Interactive dashboard:** `mc/funds/dashboards/fund_decision_tree.html` (no server required) with live macro sliders, 3-mode timing toggle, 3-quarter tree, position odds, PCA style map, and ablation table.
+- **Interactive dashboards:**
+  - `mc/funds/dashboards/hedgefund_v2_dashboard.html` (no server required) — unified 6-tab research dashboard with plain-English annotations: Overview & Model Ladder (`Strict Live` / `Report` toggle), 12-Fund Population Visuals (PCA style map, Turnover vs HHI, action mix, `NDCG@10`, option roles, resolved sectors), Macro & Next-Quarter Tree Simulator, sortable Leaderboard, Macro PCA/Calibration/ΔDM table, and all 16 `13F-HR/A` amendments.
+  - `mc/funds/dashboards/fund_decision_tree.html` — original 3-quarter tree viewer.
 
 ## Action Label Definitions
 
